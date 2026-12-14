@@ -7,9 +7,17 @@
 - Store workspace metadata only. Never recurse into a project for copy or deletion. Explicit open prevents reads and background refetches from changing recency.
 - Use TanStack Query for remote data and local preferences for appearance. The health route describes the StackPilot backend only.
 
+## Phase 2
+
+- Store ordered argument and tag arrays as JSON and use child rows for named endpoints and environment references. This preserves empty arrays and gives future endpoint dependencies stable IDs. Workspace duplication and nested writes are atomic. Duplication never touches the selected directory.
+- Treat commands as literal executable and argument values. Parse a restricted quoting grammar and reject unsupported syntax. Static Makefile inspection never invokes Make, including dry-run or database-printing modes, since parsing a Makefile can itself have side effects. Never combine targets by inference.
+- Restrict browsing and discovery to independently configured roots. Resolve symlinks and check containment before opening directories. Bound metadata scans and treat results as text. The UI layers manual choices over suggestions to protect edits from late responses.
+- Keep environment file references opt-in and relative. Presence is checked on demand. File contents, variable resolution, production selection and injection have no place in Phase 2. A Makefile or script may already handle its own environment.
+- Compare configured protocol, case-insensitive host, port and path for possible overlaps. Duplicate mappings warn without blocking. Only a later runtime inspector can observe actual port use.
+
 ## Constraints for later phases
 
-- Phase 2 models a service independently of category, execution mode, protocol and endpoints. One executable may expose many protocols or none. Client libraries belong on configured connections because they have no independent lifecycle.
+- Phase 3 must start only explicitly requested local services using separate executable and argument values in the configured directory. Revalidate paths at launch. Track process ownership, process groups and children, shut down gracefully and distinguish lifecycle state from configuration and future readiness. One executable may expose many protocols or none. Client libraries belong on configured connections because they have no independent lifecycle.
 - Phases 3–5 separate runtime from health. Endpoint-specific and process-specific probes allow readiness to differ from process existence. A required startup condition gates its dependent. Optional failures warn or degrade. Sorting only blocking edges prevents false cycles from two-way communication.
 - Phases 6–7 keep ownership explicit for native, Docker, Compose, external and debug execution. Infrastructure uses the same model. Readiness cannot confer permission to terminate an IDE, terminal or independently managed process. Delve launch and external observation have different ownership.
 - Phases 8–12 preserve protocol and connection choices through environment mappings, portable profiles, graphs, monitoring, hybrid environments and CLI workflows. Reuse the same domain rules across interfaces.

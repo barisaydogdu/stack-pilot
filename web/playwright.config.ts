@@ -12,7 +12,7 @@ export default defineConfig({
   },
   webServer: {
     command: "bash ../scripts/e2e.sh",
-    url: "http://127.0.0.1:5173/api/v1/health",
+    url: "http://127.0.0.1:5173/",
     reuseExistingServer: false,
     gracefulShutdown: { signal: "SIGTERM", timeout: 7000 },
   },

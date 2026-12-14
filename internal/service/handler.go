@@ -1,0 +1,73 @@
+package service
+
+import (
+	"errors"
+	"log/slog"
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+	"stackpilot/internal/httpapi"
+)
+
+func Register(r chi.Router, m *Manager, logger *slog.Logger) {
+	respond := func(w http.ResponseWriter, status int, result any, err error) {
+		var fields Fields
+		switch {
+		case err == nil:
+			if status == 204 {
+				w.WriteHeader(status)
+			} else {
+				httpapi.JSON(w, status, result)
+			}
+		case errors.As(err, &fields):
+			httpapi.Error(w, 422, "service_validation_failed", fields.Error(), fields)
+		case errors.Is(err, ErrMissing):
+			httpapi.Error(w, 404, "service_not_found", err.Error(), nil)
+		case errors.Is(err, ErrWorkspace):
+			httpapi.Error(w, 404, "workspace_not_found", err.Error(), nil)
+		case errors.Is(err, ErrDuplicate):
+			httpapi.Error(w, 409, "service_name_taken", err.Error(), map[string]string{"name": err.Error()})
+		default:
+			logger.Error("service configuration error", "request_id", w.Header().Get("X-Request-ID"), "error", err)
+			httpapi.Error(w, 500, "internal_error", "Unable to save or load service configuration", nil)
+		}
+	}
+	const collection = "/api/v1/workspaces/{id}/services"
+	const item = "/api/v1/services/{id}"
+	r.Get(collection, func(w http.ResponseWriter, r *http.Request) {
+		list, err := m.List(r.Context(), chi.URLParam(r, "id"))
+		respond(w, 200, list, err)
+	})
+	r.Post(collection, func(w http.ResponseWriter, r *http.Request) {
+		var c Changes
+		if !httpapi.Decode(w, r, &c) {
+			return
+		}
+		s, err := m.Create(r.Context(), chi.URLParam(r, "id"), c)
+		respond(w, 201, s, err)
+	})
+	r.Get(item, func(w http.ResponseWriter, r *http.Request) {
+		s, err := m.Get(r.Context(), chi.URLParam(r, "id"))
+		respond(w, 200, s, err)
+	})
+	r.Patch(item, func(w http.ResponseWriter, r *http.Request) {
+		var c Changes
+		if !httpapi.Decode(w, r, &c) {
+			return
+		}
+		if c == (Changes{}) {
+			httpapi.Error(w, 400, "invalid_request", "Supply fields to update", nil)
+			return
+		}
+		s, err := m.Update(r.Context(), chi.URLParam(r, "id"), c)
+		respond(w, 200, s, err)
+	})
+	r.Delete(item, func(w http.ResponseWriter, r *http.Request) {
+		err := m.Delete(r.Context(), chi.URLParam(r, "id"))
+		respond(w, 204, nil, err)
+	})
+	r.Post(item+"/duplicate", func(w http.ResponseWriter, r *http.Request) {
+		s, err := m.Duplicate(r.Context(), chi.URLParam(r, "id"))
+		respond(w, 201, s, err)
+	})
+}

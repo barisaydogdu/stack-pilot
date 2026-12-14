@@ -14,6 +14,8 @@ import (
 	"testing"
 
 	"stackpilot/internal/database"
+	"stackpilot/internal/filesystem"
+	"stackpilot/internal/service"
 	"stackpilot/internal/workspace"
 )
 
@@ -25,8 +27,12 @@ func testAPI(t *testing.T, path string) (http.Handler, func()) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	service := workspace.NewService(workspace.NewRepository(db))
-	return New(9473, slog.New(slog.NewTextHandler(io.Discard, nil)), service).Handler, func() { db.Close() }
+	roots, err := filesystem.New(filepath.Dir(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws := workspace.NewService(workspace.NewRepository(db))
+	return New(9473, slog.New(slog.NewTextHandler(io.Discard, nil)), ws, service.New(db, roots), roots).Handler, func() { db.Close() }
 }
 
 func call(t *testing.T, h http.Handler, method, url, body string, want int) []byte {

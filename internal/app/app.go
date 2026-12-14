@@ -11,7 +11,9 @@ import (
 
 	"stackpilot/internal/config"
 	"stackpilot/internal/database"
+	"stackpilot/internal/filesystem"
 	"stackpilot/internal/server"
+	"stackpilot/internal/service"
 	"stackpilot/internal/workspace"
 )
 
@@ -28,7 +30,11 @@ func Run(ctx context.Context, logger *slog.Logger) error {
 		return fmt.Errorf("initialize local database: %w", err)
 	}
 	defer db.Close()
-	srv := server.New(cfg.Port, logger, workspace.NewService(workspace.NewRepository(db)))
+	roots, err := filesystem.New(cfg.Home, cfg.ProjectRoots...)
+	if err != nil {
+		return fmt.Errorf("configure STACKPILOT_PROJECT_ROOTS: %w", err)
+	}
+	srv := server.New(cfg.Port, logger, workspace.NewService(workspace.NewRepository(db)), service.New(db, roots), roots)
 	listener, err := net.Listen("tcp", srv.Addr)
 	if err != nil {
 		return fmt.Errorf("start API: %w", err)

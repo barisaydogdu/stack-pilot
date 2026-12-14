@@ -3,7 +3,7 @@ package workspace
 import (
 	"context"
 	"crypto/rand"
-	"errors"
+
 	"fmt"
 	"os"
 	"regexp"
@@ -95,20 +95,12 @@ func (s *Service) Open(ctx context.Context, id string) (Workspace, error) {
 }
 
 func (s *Service) Duplicate(ctx context.Context, id string) (Workspace, error) {
-	original, err := s.Get(ctx, id)
-	if err != nil {
-		return Workspace{}, err
+	return s.repo.duplicate(ctx, id)
+}
+func copyName(base []rune, n int) string {
+	suffix := " Copy"
+	if n > 1 {
+		suffix = fmt.Sprintf(" Copy %d", n)
 	}
-	base := []rune(original.Name)
-	for n := 1; ; n++ {
-		suffix := " Copy"
-		if n > 1 {
-			suffix = fmt.Sprintf(" Copy %d", n)
-		}
-		name := string(base[:min(len(base), 80-len(suffix))]) + suffix
-		duplicate, err := s.Create(ctx, Changes{Name: &name, Description: &original.Description, RootDirectory: &original.RootDirectory, Icon: &original.Icon, Color: &original.Color})
-		if !errors.Is(err, ErrDuplicate) {
-			return duplicate, err
-		}
-	}
+	return string(base[:min(len(base), 80-len(suffix))]) + suffix
 }

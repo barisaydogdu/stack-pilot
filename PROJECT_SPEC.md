@@ -8,10 +8,19 @@ The local application shell manages real workspace metadata through a loopback A
 
 The English UI has grid and table views, pinned and recent navigation, details, workspace settings, global settings, live API status and persistent local appearance preferences. See [progress](PROGRESS.md) for verification and [roadmap](ROADMAP.md) for delivery status.
 
-## Planned product, phases 2–12
+## Implemented in Phase 2
 
-- A workspace groups configurable services. Select local directories and detect projects. Categories include Frontend, REST API, gRPC Server, WebSocket Server, Background Worker, Message Consumer, Scheduler, Database, Cache, Message Broker, Object Storage, API Gateway, Reverse Proxy and Custom Process. Category is independent of execution mode and wire protocols.
-- A service can expose zero or more named endpoints. Each has its own protocol, address, port, configuration and optional health check. Support HTTP, HTTPS, gRPC, WebSocket, Secure WebSocket, AMQP, AMQPS, TCP, UDP, PostgreSQL, Redis / RESP, Kafka and Custom. A single Go process can serve HTTP, gRPC and WebSocket together.
+Each service belongs to one workspace. Its name is trimmed, unique within that workspace using Unicode case folding and limited to 80 characters. Configuration includes a description (up to 500 characters), category, project type, execution mode, working directory, executable, ordered arguments, ordered environment file references, endpoints, browser URL, tags, enabled flag and UTC timestamps. Multiple services may share a repository. Workspace counts include disabled services.
+
+- Categories are Frontend, Backend, Worker, Consumer, Scheduler, Database, Cache, Message Broker, Gateway, Infrastructure and Custom. Backend covers REST, gRPC and WebSocket servers. Infrastructure covers object storage and reverse proxies. Category, project type, execution mode and protocols can be chosen independently.
+- Local requires an accessible working directory and executable at registration. External supports an optional directory and command. Neither mode executes anything. Removing a directory leaves the record editable.
+- Each named endpoint has a host, port (1–65535), optional path and protocol. At most one is primary. Supported protocols are HTTP, HTTPS, gRPC, gRPC TLS, WebSocket, Secure WebSocket, TCP, UDP, AMQP, AMQPS, PostgreSQL, Redis / RESP, Kafka and Custom. Different protocols may share a port.
+- Go, Node.js, React, Vue, Next.js, Nuxt, Python, Java, .NET, Rust, Docker, Docker Compose and shell scripts are recognized using local markers. Custom remains available. Makefile and package scripts provide optional suggestions. Users can configure commands in simple or advanced mode, reorder arguments and opt in to environment file references.
+- The dashboard supports search, sorting, category grouping, configuration filters, selectable columns, table and grid views, details, clipboard actions, editing, duplication, enablement and confirmed removal. Status indicates configuration only.
+
+## Planned product, phases 3–12
+
+- One owned Go process can serve HTTP, gRPC and WebSocket together. Each endpoint can later have its own connection settings and health check strategy.
 - Model gRPC clients, RabbitMQ publishers, Redis clients, PostgreSQL clients and WebSocket clients as connection configurations on relationships. Only a standalone executable merits its own managed service. Servers can run independently.
 - A relationship specifies source service, target service, target endpoint, protocol, required or optional status, startup condition, connection configuration, environment variable mapping and readiness timeout. Separate communication from startup gates. Recursively resolve and share dependencies, reject cycles among blocking edges, start independent branches concurrently and wait for required conditions. Optional failures may degrade health or produce warnings while allowing startup.
 - Start, stop and restart owned native process groups with graceful shutdown and child tracking. Stream status and stdout/stderr over WebSocket to centralized logs. Keep runtime and health independent. See [architecture](docs/architecture.md) for the probe matrix.

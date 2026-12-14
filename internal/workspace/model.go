@@ -16,6 +16,7 @@ type ValidationError map[string]string
 func (ValidationError) Error() string { return "Workspace validation failed" }
 
 type Workspace struct {
+	ServiceCount  int        `json:"service_count"`
 	ID            string     `json:"id"`
 	Name          string     `json:"name"`
 	Description   string     `json:"description"`

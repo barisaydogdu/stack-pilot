@@ -2,8 +2,10 @@ package workspace
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"errors"
+	"stackpilot/internal/service"
 	"strings"
 	"time"
 
@@ -17,6 +19,7 @@ type Repository struct{ db *sql.DB }
 func NewRepository(db *sql.DB) *Repository { return &Repository{db} }
 
 const columns = "id,name,description,root_directory,icon,color,is_pinned,created_at,updated_at,last_opened_at"
+const selected = columns + ",(SELECT count(*) FROM services WHERE workspace_id=workspaces.id)"
 const timestamp = "2006-01-02T15:04:05.000000000Z"
 
 func key(s string) string { return cases.Fold().String(s) }
@@ -25,7 +28,7 @@ func scan(row interface{ Scan(...any) error }) (Workspace, error) {
 	var w Workspace
 	var created, updated string
 	var opened *string
-	err := row.Scan(&w.ID, &w.Name, &w.Description, &w.RootDirectory, &w.Icon, &w.Color, &w.Pinned, &created, &updated, &opened)
+	err := row.Scan(&w.ID, &w.Name, &w.Description, &w.RootDirectory, &w.Icon, &w.Color, &w.Pinned, &created, &updated, &opened, &w.ServiceCount)
 	if errors.Is(err, sql.ErrNoRows) {
 		return w, ErrNotFound
 	}
@@ -49,7 +52,7 @@ func scan(row interface{ Scan(...any) error }) (Workspace, error) {
 }
 
 func (r *Repository) get(ctx context.Context, id string) (Workspace, error) {
-	return scan(r.db.QueryRowContext(ctx, "SELECT "+columns+" FROM workspaces WHERE id=?", id))
+	return scan(r.db.QueryRowContext(ctx, "SELECT "+selected+" FROM workspaces WHERE id=?", id))
 }
 
 func (r *Repository) list(ctx context.Context, search, sort string) ([]Workspace, error) {
@@ -72,7 +75,7 @@ func (r *Repository) list(ctx context.Context, search, sort string) ([]Workspace
 	default:
 		return nil, ErrSort
 	}
-	query := "SELECT " + columns + " FROM workspaces"
+	query := "SELECT " + selected + " FROM workspaces"
 	var args []any
 	if q := strings.TrimSpace(search); q != "" {
 		query += " WHERE instr(name_key,?)>0 OR instr(lower(description),lower(?))>0 OR instr(lower(root_directory),lower(?))>0"
@@ -103,7 +106,12 @@ func writeError(err error) error {
 }
 
 func (r *Repository) insert(ctx context.Context, w Workspace) error {
-	_, err := r.db.ExecContext(ctx, "INSERT INTO workspaces ("+columns+",name_key) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+	return insertWorkspace(ctx, r.db, w)
+}
+func insertWorkspace(ctx context.Context, db interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}, w Workspace) error {
+	_, err := db.ExecContext(ctx, "INSERT INTO workspaces ("+columns+",name_key) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
 		w.ID, w.Name, w.Description, w.RootDirectory, w.Icon, w.Color, w.Pinned, w.CreatedAt.Format(timestamp), w.UpdatedAt.Format(timestamp), nil, key(w.Name))
 	return writeError(err)
 }
@@ -114,7 +122,7 @@ func (r *Repository) update(ctx context.Context, id string, change func(*Workspa
 		return Workspace{}, err
 	}
 	defer tx.Rollback()
-	w, err := scan(tx.QueryRowContext(ctx, "SELECT "+columns+" FROM workspaces WHERE id=?", id))
+	w, err := scan(tx.QueryRowContext(ctx, "SELECT "+selected+" FROM workspaces WHERE id=?", id))
 	if err != nil {
 		return w, err
 	}
@@ -143,4 +151,36 @@ func (r *Repository) delete(ctx context.Context, id string) error {
 		return ErrNotFound
 	}
 	return err
+}
+
+func (r *Repository) duplicate(ctx context.Context, id string) (Workspace, error) {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Workspace{}, err
+	}
+	defer tx.Rollback()
+	w, err := scan(tx.QueryRowContext(ctx, "SELECT "+selected+" FROM workspaces WHERE id=?", id))
+	if err != nil {
+		return Workspace{}, err
+	}
+	w.ID = rand.Text()
+	w.Pinned = false
+	w.LastOpenedAt = nil
+	w.CreatedAt = time.Now().UTC()
+	w.UpdatedAt = w.CreatedAt
+	base := []rune(w.Name)
+	for n := 1; ; n++ {
+		w.Name = copyName(base, n)
+		err = insertWorkspace(ctx, tx, w)
+		if !errors.Is(err, ErrDuplicate) {
+			break
+		}
+	}
+	if err != nil {
+		return Workspace{}, err
+	}
+	if err = service.CopyWorkspace(ctx, tx, id, w.ID); err != nil {
+		return Workspace{}, err
+	}
+	return w, tx.Commit()
 }

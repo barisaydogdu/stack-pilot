@@ -1,3 +1,4 @@
+import { services } from "../features/services/model";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -9,6 +10,7 @@ import type { Workspace } from "../types/workspace";
 
 const workspace: Workspace = {
   id: "test",
+  service_count: 0,
   name: "Pilot",
   description: "A local project",
   root_directory: "/tmp",
@@ -20,6 +22,7 @@ const workspace: Workspace = {
   last_opened_at: null,
 };
 beforeEach(() => {
+  vi.spyOn(services, "list").mockResolvedValue([]);
   vi.spyOn(api, "health").mockResolvedValue({
     status: "ok",
     os: "linux",

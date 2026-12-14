@@ -10,10 +10,10 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(
+export async function request<T>(
   path: string,
   method = "GET",
-  body?: Partial<Fields>,
+  body?: object,
   signal?: AbortSignal,
 ): Promise<T> {
   const response = await fetch("/api/v1/" + path, {

@@ -167,7 +167,10 @@ function WorkspaceCard({ item: w }: { item: Workspace }) {
         </span>
       </div>
       <footer>
-        <Clock3 />
+        <span>
+          {w.service_count} {w.service_count === 1 ? "service" : "services"}
+        </span>{" "}
+        · <Clock3 />
         <span title={w.last_opened_at || undefined}>
           {ago(w.last_opened_at)}
         </span>
@@ -245,8 +248,14 @@ function WorkspaceTable({
               <td>
                 <Link to={"/workspaces/" + w.id}>
                   <WorkspaceIcon item={w} small />
-                  <span title={w.name} className="truncate">
-                    {w.name}
+                  <span className="min-w-0">
+                    <span title={w.name} className="truncate block">
+                      {w.name}
+                    </span>
+                    <small className="block" style={{ color: "var(--muted)" }}>
+                      {w.service_count}{" "}
+                      {w.service_count === 1 ? "service" : "services"}
+                    </small>
                   </span>
                 </Link>
               </td>

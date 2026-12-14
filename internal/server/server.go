@@ -8,12 +8,14 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"stackpilot/internal/filesystem"
 	"stackpilot/internal/httpapi"
 	"stackpilot/internal/server/middleware"
+	"stackpilot/internal/service"
 	"stackpilot/internal/workspace"
 )
 
-func New(port int, logger *slog.Logger, workspaces *workspace.Service) *http.Server {
+func New(port int, logger *slog.Logger, workspaces *workspace.Service, services *service.Manager, roots filesystem.Roots) *http.Server {
 	r := chi.NewRouter()
 	r.Use(middleware.Requests(logger, port))
 	r.NotFound(func(w http.ResponseWriter, r *http.Request) {
@@ -23,8 +25,10 @@ func New(port int, logger *slog.Logger, workspaces *workspace.Service) *http.Ser
 		httpapi.Error(w, 405, "method_not_allowed", "Method not allowed", nil)
 	})
 	r.Get("/api/v1/health", func(w http.ResponseWriter, r *http.Request) {
-		httpapi.JSON(w, 200, map[string]string{"status": "ok", "version": "0.1.0", "os": runtime.GOOS})
+		httpapi.JSON(w, 200, map[string]string{"status": "ok", "version": "0.2.0", "os": runtime.GOOS})
 	})
+	projectRoutes(r, roots)
+	service.Register(r, services, logger)
 	r.Mount("/api/v1/workspaces", workspace.Routes(workspaces, logger))
 	return &http.Server{Addr: fmt.Sprintf("127.0.0.1:%d", port), Handler: r, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second}
 }

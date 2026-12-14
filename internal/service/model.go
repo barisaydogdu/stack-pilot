@@ -1,0 +1,116 @@
+package service
+
+import (
+	"errors"
+	"time"
+)
+
+var (
+	ErrMissing   = errors.New("Service not found")
+	ErrWorkspace = errors.New("Workspace not found")
+	ErrDuplicate = errors.New("A service with this name already exists in this workspace")
+)
+
+type Fields map[string]string
+
+func (Fields) Error() string { return "Service validation failed" }
+
+type Endpoint struct {
+	ID       string `json:"id,omitempty"`
+	Name     string `json:"name"`
+	Protocol string `json:"protocol"`
+	Host     string `json:"host"`
+	Port     int    `json:"port"`
+	Path     string `json:"path"`
+	Primary  bool   `json:"is_primary"`
+}
+
+type Reference struct {
+	ID     string `json:"id"`
+	Path   string `json:"path"`
+	Exists bool   `json:"exists"`
+}
+
+type Config struct {
+	Name             string     `json:"name"`
+	Description      string     `json:"description"`
+	Category         string     `json:"category"`
+	ProjectType      string     `json:"project_type"`
+	Mode             string     `json:"execution_mode"`
+	Directory        string     `json:"working_directory"`
+	Executable       string     `json:"executable"`
+	Arguments        []string   `json:"arguments"`
+	EnvironmentFiles []string   `json:"environment_files"`
+	Endpoints        []Endpoint `json:"endpoints"`
+	BrowserURL       string     `json:"browser_url"`
+	Tags             []string   `json:"tags"`
+	Enabled          bool       `json:"enabled"`
+}
+
+type Service struct {
+	Config
+	ID               string      `json:"id"`
+	WorkspaceID      string      `json:"workspace_id"`
+	CreatedAt        time.Time   `json:"created_at"`
+	UpdatedAt        time.Time   `json:"updated_at"`
+	DirectoryMissing bool        `json:"directory_missing"`
+	References       []Reference `json:"environment_references"`
+}
+
+type Changes struct {
+	Name             *string     `json:"name"`
+	Description      *string     `json:"description"`
+	Category         *string     `json:"category"`
+	ProjectType      *string     `json:"project_type"`
+	Mode             *string     `json:"execution_mode"`
+	Directory        *string     `json:"working_directory"`
+	Executable       *string     `json:"executable"`
+	Arguments        *[]string   `json:"arguments"`
+	EnvironmentFiles *[]string   `json:"environment_files"`
+	Endpoints        *[]Endpoint `json:"endpoints"`
+	BrowserURL       *string     `json:"browser_url"`
+	Tags             *[]string   `json:"tags"`
+	Enabled          *bool       `json:"enabled"`
+}
+
+func (c Changes) apply(s *Config) {
+	if c.Name != nil {
+		s.Name = *c.Name
+	}
+	if c.Description != nil {
+		s.Description = *c.Description
+	}
+	if c.Category != nil {
+		s.Category = *c.Category
+	}
+	if c.ProjectType != nil {
+		s.ProjectType = *c.ProjectType
+	}
+	if c.Mode != nil {
+		s.Mode = *c.Mode
+	}
+	if c.Directory != nil {
+		s.Directory = *c.Directory
+	}
+	if c.Executable != nil {
+		s.Executable = *c.Executable
+	}
+	if c.Arguments != nil {
+		s.Arguments = *c.Arguments
+	}
+	if c.EnvironmentFiles != nil {
+		s.EnvironmentFiles = *c.EnvironmentFiles
+	}
+	if c.Endpoints != nil {
+		s.Endpoints = *c.Endpoints
+	}
+	if c.BrowserURL != nil {
+		s.BrowserURL = *c.BrowserURL
+	}
+	if c.Tags != nil {
+		s.Tags = *c.Tags
+	}
+	if c.Enabled != nil {
+		s.Enabled = *c.Enabled
+	}
+}

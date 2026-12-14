@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
-  Box,
+  Plus,
   Pencil,
   Trash2,
   Folder,
@@ -21,12 +21,14 @@ import {
 } from "../features/workspaces/actions";
 import { date } from "../lib/utils";
 import { api, ApiError } from "../services/api";
+import { Dashboard } from "../features/services/Dashboard";
 import { EmptyState } from "./Workspaces";
 
 export function Detail() {
   const id = useParams().workspaceId!;
   const { data: item, isPending, error, refetch } = useWorkspace(id);
   const { show, notify } = useActions();
+  const [adding, setAdding] = useState(false);
   const [settings, setSettings] = useState(false);
   const opened = useRef("");
   const { mutate: open } = useWorkspaceMutation(api.open);
@@ -62,6 +64,15 @@ export function Detail() {
           <Button variant="outline" onClick={edit}>
             <Pencil />
             Edit Workspace
+          </Button>
+          <Button
+            onClick={() => {
+              setSettings(false);
+              setAdding(true);
+            }}
+          >
+            <Plus />
+            Add Service
           </Button>
           <WorkspaceActions item={item} detail />
         </div>
@@ -120,14 +131,7 @@ export function Detail() {
               </div>
             ))}
           </dl>
-          <h2>Services</h2>
-          <section className="empty services">
-            <Box size={29} />
-            <h2>No services configured</h2>
-            <p>
-              Services will appear here once they are added to this workspace.
-            </p>
-          </section>
+          <Dashboard workspace={item} adding={adding} setAdding={setAdding} />
         </>
       )}
     </>

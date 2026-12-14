@@ -27,7 +27,64 @@ Chi middleware accepts configured loopback hosts and local browser origins, adds
 
 Send `application/json` for create and patch. Writable fields are `name`, `description`, `root_directory`, `icon`, `color` and `is_pinned`. An empty string clears an optional text field. Send no body for open and duplicate. Search covers name, description and directory. Sort choices are `recent` (default), `name`, `name_desc`, `created`, `oldest`, `opened` and `pinned`. Errors contain `error.code`, `error.message` and optional `error.fields`. Validation uses 422 and conflicting names use 409.
 
-## Planned boundaries
+## Phase 2 service configuration
+
+The workspace dashboard loads the service collection with TanStack Query. Search, filters, sort order, grouping, columns and layout operate on those records. A successful mutation invalidates service and workspace queries, including the sidebar. The wizard keeps draft edits separate from detection data and uses the backend parser for Simple mode. Advanced mode supplies argv directly. React renders metadata as text. The backend validates the merged configuration on every update.
+
+`002_services.sql` adds `services`, `service_endpoints` and `service_environment_files`. The old migration stays unchanged. Workspace deletion cascades through these foreign keys. Case-folded name keys are unique per workspace for services and per service for endpoints. Child positions preserve order. A partial index enforces at most one primary endpoint. The repository reads ordered child arrays in one query. Workspace responses include `service_count` via an indexed count in the workspace query.
+
+Creates, updates and copies are transactional. PATCH merges supplied fields, replaces nested arrays atomically and accepts empty arrays to clear them. Existing endpoint IDs must belong to the same service. Unchanged reference paths keep their IDs. Copies receive new IDs throughout, with empty open history on the copied workspace. Working directories can be shared. A missing directory triggers a computed warning and remains editable.
+
+### Service routes
+
+All paths below share the Phase 1 `/api/v1` prefix, JSON errors, 32 KiB body limit, request IDs and loopback restrictions.
+
+| Method and path | Contract |
+| --- | --- |
+| GET /workspaces/{id}/services | 200 array of configurations, including disabled services |
+| POST /workspaces/{id}/services | 201 configuration with generated IDs |
+| GET /services/{id} | 200 saved service with current directory and reference checks |
+| PATCH /services/{id} | 200 merged service, including enable and disable |
+| DELETE /services/{id} | 204 configuration removal only |
+| POST /services/{id}/duplicate | 201 independent copy with a unique name |
+| POST /filesystem/directories | Send `path` and `show_hidden`. An empty path selects home. Returns directories and permitted navigation. |
+| POST /projects/detect | Send an absolute `path` to receive editable suggestions and warnings. |
+| POST /projects/references | Send `path` and relative `environment_files` to receive a file existence map. |
+| POST /commands/parse | Send `command` to receive `executable` and ordered `arguments`. No execution. |
+
+Example create payload for a directory under an allowed root:
+
+```json
+{
+  "name": "Main API",
+  "category": "backend",
+  "project_type": "go",
+  "execution_mode": "local",
+  "working_directory": "/home/user/projects/main-api",
+  "executable": "make",
+  "arguments": ["run", "dev"],
+  "environment_files": [".env.dev"],
+  "endpoints": [
+    {"name":"API","protocol":"http","host":"127.0.0.1","port":8080,"is_primary":true},
+    {"name":"RPC","protocol":"grpc","host":"127.0.0.1","port":50051}
+  ],
+  "tags": ["core"],
+  "enabled": true
+}
+```
+
+Optional fields include `description` and `browser_url`. Responses include `directory_missing`, `environment_references` with ID, path and existence, and UTC timestamps. Protocol keys are `http`, `https`, `grpc`, `grpc_tls`, `ws`, `wss`, `tcp`, `udp`, `amqp`, `amqps`, `postgresql`, `redis`, `kafka` and `custom`. Local and External are the only writable modes. Docker and Compose project markers do not select an execution mode.
+
+### Directory and discovery limits
+
+- `internal/filesystem` permits home and colon-separated absolute `STACKPILOT_PROJECT_ROOTS`. Roots are resolved at startup. Unavailable additional volumes are skipped until restart. The browser lists a single level and returns only directories. It checks paths before and after symlink resolution, excludes system paths and sensitive components such as `.ssh` and `.aws`, and opens canonical components without following replacement symlinks. Linux file descriptors and `os.Root` constrain project access. A workspace path alone does not grant access.
+- `internal/discovery` considers up to 2,048 root entries. Go detection reads the module name, parses package clauses and checks up to 48 entries under `cmd` and 64 entries per candidate directory. Migration-named entry points are excluded from standard recommendations. Select monorepo subprojects directly. No recursive dependency scan occurs. Metadata reads are limited to 256 KiB each and 4 MiB in total. Symlinks, hard-linked metadata and non-regular files are skipped.
+- Make inspection prefers GNUmakefile, then Makefile. It extracts up to 128 simple literal targets and prioritizes development names. Includes, generated rules, variable expansion, conditional semantics and recipes are not evaluated. A suggestion is not a guarantee that a command will work. Targets remain independent.
+- Node discovery uses packageManager or npm, pnpm, Yarn and Bun lockfiles, script names and dependency keys. It recognizes Next.js, Nuxt, React and Vue. Other markers include requirements.txt, pyproject.toml, Maven and Gradle files, .csproj, .sln, Cargo.toml, Dockerfile, Compose files and shell scripts. Only explicit port hints such as development flags and EXPOSE are suggested.
+- Discovery lists common environment filenames without opening them. Relative file references may include subdirectories such as `config/.env`. Existence is computed independently. Values are never imported, logged or injected.
+- `internal/command` tokenizes literal single-line commands, preserving quotes' grouping, escapes, empty arguments and order. Unsupported shell operators, redirections, substitutions and expansions fail validation. Simple commands are never wrapped in a shell. No executable lookup or launch occurs.
+
+## Future runtime boundaries
 
 | Concept | Responsibility | Phase |
 | --- | --- | --- |

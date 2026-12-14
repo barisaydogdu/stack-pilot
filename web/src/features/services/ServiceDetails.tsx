@@ -1,0 +1,296 @@
+import * as Menu from "@radix-ui/react-dropdown-menu";
+import {
+  Ellipsis,
+  PanelRightOpen,
+  Pencil,
+  Copy,
+  Power,
+  Clipboard,
+  Folder,
+  Trash2,
+  TriangleAlert,
+  Check,
+  Monitor,
+  ExternalLink,
+  Network,
+} from "lucide-react";
+import { Button } from "../../components/ui/button";
+import { date } from "../../lib/utils";
+import { Badge, Modal, Technical, useCopy } from "./common";
+import {
+  categories,
+  types,
+  techIcons,
+  command,
+  conflicts,
+  mapping,
+  protocols,
+  type Service,
+} from "./model";
+import type { Column } from "./Dashboard";
+
+export type Action = "view" | "edit" | "remove" | "duplicate" | "toggle";
+export type Run = (action: Action, item: Service) => void;
+export const status = (s: Service) =>
+  s.directory_missing
+    ? "Directory Missing"
+    : s.enabled
+      ? "Configured"
+      : "Disabled";
+export const mode = (s: Service) =>
+  s.execution_mode === "external" ? "External" : "Local";
+
+export function Cell({
+  column,
+  item: s,
+  items,
+}: {
+  column: Column;
+  item: Service;
+  items: Service[];
+}) {
+  const Tech = techIcons[s.project_type] || techIcons.custom;
+  switch (column) {
+    case "category":
+      return categories[s.category];
+    case "project_type":
+      return (
+        <span className="sp-row">
+          <Tech size={14} />
+          {types[s.project_type]}
+        </span>
+      );
+    case "execution_mode":
+      return (
+        <span className="sp-row">
+          {s.execution_mode === "local" ? (
+            <Monitor size={14} />
+          ) : (
+            <ExternalLink size={14} />
+          )}
+          {mode(s)}
+        </span>
+      );
+    case "executable":
+      return (
+        <code className="truncate block" title={command(s)}>
+          {command(s) || "Managed externally"}
+        </code>
+      );
+    case "endpoints":
+      return (
+        <div
+          className="sp-endpoints"
+          title={s.endpoints.map(mapping).join("\n")}
+        >
+          {s.endpoints.length
+            ? s.endpoints.slice(0, 2).map((e) => (
+                <code key={e.name}>
+                  {protocols[e.protocol]} :{e.port}
+                </code>
+              ))
+            : "No endpoints"}
+          {s.endpoints.length > 2 && " +" + (s.endpoints.length - 2)}
+        </div>
+      );
+    case "enabled": {
+      const warnings = conflicts(s, items, s.id);
+      return (
+        <span className="sp-status" title={warnings.join("\n")}>
+          {s.directory_missing || warnings.length ? (
+            <TriangleAlert size={14} />
+          ) : s.enabled ? (
+            <Check size={14} />
+          ) : (
+            <Power size={14} />
+          )}
+          {status(s)}
+        </span>
+      );
+    }
+  }
+}
+export function Actions({ item, run }: { item: Service; run: Run }) {
+  const copy = useCopy();
+  return (
+    <Menu.Root>
+      <Menu.Trigger asChild>
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={"Service actions for " + item.name}
+        >
+          <Ellipsis />
+        </Button>
+      </Menu.Trigger>
+      <Menu.Portal>
+        <Menu.Content className="menu" align="end" sideOffset={4}>
+          <Menu.Item onSelect={() => run("view", item)}>
+            <PanelRightOpen />
+            View Details
+          </Menu.Item>
+          <Menu.Item onSelect={() => run("edit", item)}>
+            <Pencil />
+            Edit
+          </Menu.Item>
+          <Menu.Item onSelect={() => run("duplicate", item)}>
+            <Copy />
+            Duplicate
+          </Menu.Item>
+          <Menu.Item onSelect={() => run("toggle", item)}>
+            <Power />
+            {item.enabled ? "Disable" : "Enable"}
+          </Menu.Item>
+          {item.executable && (
+            <Menu.Item onSelect={() => copy(command(item))}>
+              <Clipboard />
+              Copy Start Command
+            </Menu.Item>
+          )}
+          {item.working_directory && (
+            <Menu.Item onSelect={() => copy(item.working_directory)}>
+              <Folder />
+              Copy Working Directory
+            </Menu.Item>
+          )}
+          <Menu.Separator />
+          <Menu.Item className="red" onSelect={() => run("remove", item)}>
+            <Trash2 />
+            Remove
+          </Menu.Item>
+        </Menu.Content>
+      </Menu.Portal>
+    </Menu.Root>
+  );
+}
+
+export function Drawer({
+  item: s,
+  items,
+  run,
+  close,
+}: {
+  item: Service;
+  items: Service[];
+  run: Run;
+  close: () => void;
+}) {
+  return (
+    <Modal title="Service Details" kind="drawer" close={close}>
+      <div className="sp-body">
+        <div className="sp-row">
+          <Badge item={s} />
+          <h2>{s.name}</h2>
+        </div>
+        {s.description && <p>{s.description}</p>}
+        {s.directory_missing && (
+          <p className="sp-warning">
+            Directory unavailable. Edit this service to update its location.
+          </p>
+        )}
+        {conflicts(s, items, s.id).map((message) => (
+          <p className="sp-warning" key={message}>
+            {message}
+          </p>
+        ))}
+        <h3>Overview</h3>
+        <div className="review">
+          {[
+            ["Category", categories[s.category]],
+            ["Project type", types[s.project_type]],
+            ["Mode", mode(s)],
+            ["Enabled", s.enabled ? "Yes" : "No"],
+            ["Created", date(s.created_at)],
+            ["Updated", date(s.updated_at)],
+            ["Tags", s.tags.join(", ") || "None"],
+          ].map(([label, value]) => (
+            <div key={label}>
+              <span>{label}</span>
+              {value}
+            </div>
+          ))}
+        </div>
+        <h3>Configuration</h3>
+        {s.working_directory && (
+          <div>
+            <small>Working directory</small>
+            <Technical value={s.working_directory} />
+          </div>
+        )}
+        {s.executable ? (
+          <>
+            <div>
+              <small>Start command</small>
+              <Technical value={command(s)} />
+            </div>
+            <div className="review">
+              <div>
+                <span>Executable</span>
+                <code>{s.executable}</code>
+              </div>
+              <div>
+                <span>Arguments</span>
+                <code>{JSON.stringify(s.arguments)}</code>
+              </div>
+            </div>
+          </>
+        ) : (
+          <p>Managed externally</p>
+        )}
+        <div>
+          <small>Environment files</small>
+          {s.environment_references.length ? (
+            s.environment_references.map((f) => (
+              <div className="sp-row justify-between" key={f.id}>
+                <code>{f.path}</code>
+                {f.exists ? "Exists" : "Missing"}
+              </div>
+            ))
+          ) : (
+            <p>None</p>
+          )}
+        </div>
+        <h3>
+          <Network size={15} />
+          Network
+        </h3>
+        {!s.endpoints.length && <p>No endpoints</p>}
+        {s.endpoints.map((e) => (
+          <div key={e.id}>
+            <small>
+              {e.name}
+              {e.is_primary ? " · Primary" : ""}
+            </small>
+            <Technical value={mapping(e)} />
+          </div>
+        ))}
+        {s.browser_url && (
+          <div>
+            <small>Browser URL</small>
+            <Technical value={s.browser_url} />
+          </div>
+        )}
+      </div>
+      <footer>
+        <Button
+          className="mr-auto"
+          variant="ghost"
+          size="icon"
+          aria-label="Remove Service"
+          title="Remove Service"
+          onClick={() => run("remove", s)}
+        >
+          <Trash2 />
+        </Button>
+        <Button variant="outline" onClick={() => run("duplicate", s)}>
+          <Copy />
+          Duplicate Service
+        </Button>
+        <Button onClick={() => run("edit", s)}>
+          <Pencil />
+          Edit Service
+        </Button>
+      </footer>
+    </Modal>
+  );
+}

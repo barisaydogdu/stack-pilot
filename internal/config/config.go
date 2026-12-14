@@ -10,6 +10,8 @@ import (
 type Config struct {
 	ConfigDir, DataDir, CacheDir string
 	Port                         int
+	Home                         string
+	ProjectRoots                 []string
 }
 
 func Load() (Config, error) {
@@ -24,7 +26,13 @@ func Load() (Config, error) {
 		}
 		return filepath.Join(base, "stackpilot")
 	}
-	c := Config{path("XDG_CONFIG_HOME", ".config"), path("XDG_DATA_HOME", ".local/share"), path("XDG_CACHE_HOME", ".cache"), 9473}
+	c := Config{
+		ConfigDir: path("XDG_CONFIG_HOME", ".config"),
+		DataDir:   path("XDG_DATA_HOME", ".local/share"),
+		CacheDir:  path("XDG_CACHE_HOME", ".cache"),
+		Port:      9473, Home: home,
+		ProjectRoots: filepath.SplitList(os.Getenv("STACKPILOT_PROJECT_ROOTS")),
+	}
 	if raw := os.Getenv("STACKPILOT_PORT"); raw != "" {
 		p, err := strconv.Atoi(raw)
 		if err != nil || p < 1 || p > 65535 {
