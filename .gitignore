@@ -1,0 +1,17 @@
+/bin/
+/stackpilot
+node_modules/
+dist/
+*.db
+*.db-*
+*.sqlite*
+.env
+.env.*
+*.log
+coverage/
+*.out
+*.tsbuildinfo
+test-results/
+playwright-report/
+.tmp/
+.vite/
