@@ -3,23 +3,29 @@ package workspace
 import (
 	"context"
 	"crypto/rand"
-
 	"fmt"
 	"os"
 	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"stackpilot/internal/process"
 )
 
-type Service struct{ repo *Repository }
+type Service struct {
+	repo    *Repository
+	runtime *process.Manager
+}
 
-func NewService(repo *Repository) *Service                               { return &Service{repo} }
+func NewService(repo *Repository, runtime *process.Manager) *Service     { return &Service{repo, runtime} }
 func (s *Service) Get(ctx context.Context, id string) (Workspace, error) { return s.repo.get(ctx, id) }
 func (s *Service) List(ctx context.Context, q, order string) ([]Workspace, error) {
 	return s.repo.list(ctx, q, order)
 }
-func (s *Service) Delete(ctx context.Context, id string) error { return s.repo.delete(ctx, id) }
+func (s *Service) Delete(ctx context.Context, id string) error {
+	return s.repo.delete(ctx, id, s.runtime)
+}
 
 func apply(w *Workspace, c Changes) error {
 	fields := ValidationError{}

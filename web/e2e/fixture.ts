@@ -1,7 +1,7 @@
 import { test as base } from "@playwright/test";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -10,7 +10,7 @@ export { expect, type Page } from "@playwright/test";
 type Backend = { root: string; restart: () => Promise<void> };
 export const test = base.extend<{ backend: Backend }>({
   backend: [
-    async ({ baseURL }, provide) => {
+    async ({ baseURL, context }, provide) => {
       const root = mkdtempSync(join(tmpdir(), "stackpilot-browser-"));
       const launch = () => {
         const processHandle = spawn("../bin/stackpilot", [], {
@@ -45,6 +45,19 @@ export const test = base.extend<{ backend: Backend }>({
       }
       try {
         await ready();
+        await context.addInitScript(
+          (token) => {
+            if (
+              location.origin === "http://127.0.0.1:5173" &&
+              !sessionStorage.getItem("stackpilot-token")
+            )
+              sessionStorage.setItem("stackpilot-token", token);
+          },
+          readFileSync(
+            join(root, "config/stackpilot/api-token"),
+            "utf8",
+          ).trim(),
+        );
         await provide({
           root,
           restart: async () => {

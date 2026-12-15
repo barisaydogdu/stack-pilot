@@ -1,3 +1,5 @@
+import { RuntimeDetails } from "./RuntimeControls";
+import type { Controls } from "./runtime";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import {
   Ellipsis,
@@ -165,6 +167,7 @@ export function Actions({ item, run }: { item: Service; run: Run }) {
 }
 
 export function Drawer({
+  controls,
   item: s,
   items,
   run,
@@ -173,6 +176,7 @@ export function Drawer({
   item: Service;
   items: Service[];
   run: Run;
+  controls: Controls;
   close: () => void;
 }) {
   return (
@@ -193,6 +197,7 @@ export function Drawer({
             {message}
           </p>
         ))}
+        <RuntimeDetails item={s} controls={controls} />
         <h3>Overview</h3>
         <div className="review">
           {[

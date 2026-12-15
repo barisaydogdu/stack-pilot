@@ -19,9 +19,16 @@ export async function request<T>(
   const response = await fetch("/api/v1/" + path, {
     method,
     signal,
-    headers: body ? { "Content-Type": "application/json" } : undefined,
+    headers: {
+      ...(body ? { "Content-Type": "application/json" } : {}),
+      Authorization:
+        "Bearer " + (sessionStorage.getItem("stackpilot-token") ?? ""),
+    },
+    redirect: "error",
     body: body ? JSON.stringify(body) : undefined,
   });
+  if (response.status === 401)
+    window.dispatchEvent(new Event("stackpilot-locked"));
   if (response.status === 204) return undefined as T;
   const json = await response.json().catch(() => null);
   if (!response.ok || !json)

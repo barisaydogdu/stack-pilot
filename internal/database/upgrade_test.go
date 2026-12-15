@@ -5,8 +5,10 @@ import (
 	"path/filepath"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"stackpilot/internal/filesystem"
+	"stackpilot/internal/process"
 	"stackpilot/internal/service"
 	"stackpilot/internal/workspace"
 	"stackpilot/migrations"
@@ -39,16 +41,17 @@ func TestPhaseOneUpgradeAndAtomicCopies(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	w := workspace.NewService(workspace.NewRepository(db))
-	original, err := w.Get(ctx, "one")
-	if err != nil || original.ServiceCount != 0 || !original.Pinned || original.LastOpenedAt == nil || original.Description != "Original" || original.RootDirectory != dir {
-		t.Fatal(original, err)
-	}
 	roots, err := filesystem.New(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := service.New(db, roots)
+	runtime := process.New(roots, time.Second, 1)
+	w := workspace.NewService(workspace.NewRepository(db), runtime)
+	original, err := w.Get(ctx, "one")
+	if err != nil || original.ServiceCount != 0 || !original.Pinned || original.LastOpenedAt == nil || original.Description != "Original" || original.RootDirectory != dir {
+		t.Fatal(original, err)
+	}
+	m := service.New(db, roots, runtime)
 	name, exe := "App", "make"
 	ep := []service.Endpoint{{Name: "Web", Protocol: "http", Host: "localhost", Port: 3000}}
 	config := service.Changes{Name: &name, Directory: &dir, Executable: &exe, Endpoints: &ep, EnvironmentFiles: &[]string{".env.dev"}}
@@ -83,5 +86,52 @@ func TestPhaseOneUpgradeAndAtomicCopies(t *testing.T) {
 	got, err = m.Update(ctx, app.ID, service.Changes{Endpoints: &[]service.Endpoint{}, EnvironmentFiles: &[]string{}, Arguments: &[]string{}})
 	if err != nil || len(got.Endpoints) != 0 || got.EnvironmentFiles == nil || got.Arguments == nil {
 		t.Fatal(got, err)
+	}
+}
+
+func TestPhaseTwoUpgradeRequiresReview(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "phase2.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := fstest.MapFS{}
+	for _, name := range []string{"001_workspaces.sql", "002_services.sql"} {
+		data, err := migrations.Files.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		old[name] = &fstest.MapFile{Data: data}
+	}
+	if err = migrate(ctx, db, old); err != nil {
+		t.Fatal(err)
+	}
+	stamp := "2026-01-01T00:00:00.000000000Z"
+	_, err = db.ExecContext(ctx, `INSERT INTO workspaces(id,name,name_key,description,root_directory,icon,color,is_pinned,created_at,updated_at)
+ VALUES('one','Example','example','',?,'layers','#818CF8',0,?,?)`, dir, stamp, stamp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.ExecContext(ctx, `INSERT INTO services(id,workspace_id,name,name_key,description,category,project_type,execution_mode,working_directory,executable,arguments_json,browser_url,tags_json,enabled,created_at,updated_at)
+ VALUES('old','one','API','api','','backend','go','local',?,'make','["run","dev"]','','[]',1,?,?)`, dir, stamp, stamp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	db, err = Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	roots, err := filesystem.New(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	services := service.New(db, roots, process.New(roots, time.Second, 1))
+	s, err := services.Get(ctx, "old")
+	if err != nil || s.Trusted || s.Directory != dir || s.Executable != "make" || len(s.Arguments) != 2 || s.Arguments[1] != "dev" {
+		t.Fatal(s, err)
 	}
 }

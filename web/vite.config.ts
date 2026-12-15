@@ -15,6 +15,14 @@ export default defineConfig({
       "/api": {
         target: "http://127.0.0.1:" + (process.env.STACKPILOT_PORT || 9473),
         changeOrigin: true,
+        bypass(req) {
+          if (
+            !["127.0.0.1:5173", "localhost:5173"].includes(
+              req.headers.host ?? "",
+            )
+          )
+            return false;
+        },
       },
     },
   },

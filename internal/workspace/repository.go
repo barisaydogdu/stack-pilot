@@ -5,13 +5,15 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"errors"
-	"stackpilot/internal/service"
 	"strings"
 	"time"
 
 	"golang.org/x/text/cases"
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
+
+	"stackpilot/internal/process"
+	"stackpilot/internal/service"
 )
 
 type Repository struct{ db *sql.DB }
@@ -141,14 +143,28 @@ func (r *Repository) update(ctx context.Context, id string, change func(*Workspa
 	return w, tx.Commit()
 }
 
-func (r *Repository) delete(ctx context.Context, id string) error {
-	result, err := r.db.ExecContext(ctx, "DELETE FROM workspaces WHERE id=?", id)
+func (r *Repository) delete(ctx context.Context, id string, runtime *process.Manager) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err = runtime.CheckIdle("", id); err != nil {
+		return err
+	}
+	result, err := tx.ExecContext(ctx, "DELETE FROM workspaces WHERE id=?", id)
 	if err != nil {
 		return err
 	}
 	count, err := result.RowsAffected()
 	if err == nil && count == 0 {
 		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if err = tx.Commit(); err == nil {
+		runtime.Forget("", id)
 	}
 	return err
 }

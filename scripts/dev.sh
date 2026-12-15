@@ -1,17 +1,18 @@
 #!/usr/bin/env bash
 set -eu
-children=()
 stop() {
   trap - EXIT INT TERM
-  if (( ${#children[@]} )); then
-    kill -TERM "${children[@]}" 2>/dev/null || true
-    wait || true
-  fi
+  # Only signal jobs that are still ours, even if Vite exited long ago.
+  local pid
+  for pid in $(jobs -pr); do
+    kill -TERM "$pid" 2>/dev/null || true
+  done
+  wait || true
 }
 trap stop EXIT
 trap 'exit 0' INT TERM
 ./bin/stackpilot &
-children+=("$!")
+backend=$!
 (cd web && exec node node_modules/vite/bin/vite.js) &
-children+=("$!")
-wait -n
+# Vite may be restarted independently. Only backend exit ends the session.
+wait "$backend"
