@@ -12,9 +12,11 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"stackpilot/internal/database"
 	"stackpilot/internal/filesystem"
+	"stackpilot/internal/process"
 	"stackpilot/internal/service"
 	"stackpilot/internal/workspace"
 )
@@ -31,13 +33,25 @@ func testAPI(t *testing.T, path string) (http.Handler, func()) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ws := workspace.NewService(workspace.NewRepository(db))
-	return New(9473, slog.New(slog.NewTextHandler(io.Discard, nil)), ws, service.New(db, roots), roots).Handler, func() { db.Close() }
+	if err = process.EnableSubreaper(); err != nil {
+		t.Fatal(err)
+	}
+	runtime := process.New(roots, 300*time.Millisecond, 2)
+	ws := workspace.NewService(workspace.NewRepository(db), runtime)
+	return New(9473, slog.New(slog.NewTextHandler(io.Discard, nil)), ws, service.New(db, roots, runtime), roots, "test").Handler, func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		if err := runtime.Shutdown(ctx); err != nil {
+			t.Error(err)
+		}
+		db.Close()
+	}
 }
 
 func call(t *testing.T, h http.Handler, method, url, body string, want int) []byte {
 	t.Helper()
 	r := httptest.NewRequest(method, "http://127.0.0.1:9473"+url, strings.NewReader(body))
+	r.Header.Set("Authorization", "Bearer test")
 	r.Header.Set("Origin", "http://127.0.0.1:5173")
 	r.Header.Set("Content-Type", "application/json; charset=utf-8")
 	w := httptest.NewRecorder()

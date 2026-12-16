@@ -1,3 +1,11 @@
+import { runtime, useRuntime, label, uptime } from "./runtime";
+import {
+  Buttons,
+  Selection,
+  Indicator,
+  RuntimeBar,
+  Review,
+} from "./RuntimeControls";
 import { useState, lazy, Suspense } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as Menu from "@radix-ui/react-dropdown-menu";
@@ -39,12 +47,15 @@ import "./services.css";
 const Wizard = lazy(() => import("./Wizard"));
 const columns = {
   name: "Service",
+  runtime: "Runtime",
   category: "Category",
   project_type: "Project Type",
   execution_mode: "Mode",
   executable: "Start Command",
   endpoints: "Endpoints",
   enabled: "Configuration",
+  pid: "PID",
+  uptime: "Uptime",
 };
 export type Column = keyof typeof columns;
 const keys = Object.keys(columns) as Column[];
@@ -78,13 +89,21 @@ export function Dashboard({
     staleTime: 0,
   });
   const [active, setActive] = useState<{ action: Action; item: Service }>();
+  const controls = useRuntime(
+    id,
+    items,
+    active?.action === "view" ? active.item.id : "",
+  );
+  const removing =
+    active?.action === "remove" &&
+    !!controls.byId.get(active.item.id)?.process_group_id;
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("");
   const [type, setType] = useState("");
   const [execution, setMode] = useState("");
   const [group, setGroup] = useState(false);
   const [grid, setGrid] = useState(false);
-  const [hidden, hide] = useState<Column[]>([]);
+  const [hidden, hide] = useState<Column[]>(["project_type"]);
   const [sort, setSort] = useState<Column>("name");
   const [desc, reverse] = useState(false);
   const visible = keys.filter((k) => !hidden.includes(k));
@@ -103,6 +122,7 @@ export function Dashboard({
     onSuccess: async () => {
       await Promise.all([
         client.invalidateQueries({ queryKey: ["services", id] }),
+        client.invalidateQueries({ queryKey: ["runtime", id] }),
         client.invalidateQueries({ queryKey: ["workspaces"] }),
       ]);
     },
@@ -164,14 +184,25 @@ export function Dashboard({
         .toLocaleLowerCase()
         .includes(search.trim().toLocaleLowerCase()),
   );
-  const field = (s: Service) =>
-    sort === "enabled"
-      ? status(s)
-      : sort === "executable"
-        ? command(s)
-        : sort === "endpoints"
-          ? s.endpoints.map(mapping).join(" ")
-          : s[sort];
+  function field(s: Service) {
+    const r = controls.byId.get(s.id);
+    switch (sort) {
+      case "enabled":
+        return status(s);
+      case "executable":
+        return command(s);
+      case "endpoints":
+        return s.endpoints.map(mapping).join(" ");
+      case "runtime":
+        return label(s, r);
+      case "pid":
+        return String(r?.pid ?? "");
+      case "uptime":
+        return String(r?.uptime_seconds ?? "");
+      default:
+        return s[sort];
+    }
+  }
   filtered.sort(
     (a, b) =>
       (desc ? -1 : 1) *
@@ -244,6 +275,7 @@ export function Dashboard({
         </section>
       ) : (
         <>
+          <RuntimeBar items={items} controls={controls} />
           <div className="service-toolbar">
             <div className="search">
               <Search />
@@ -388,6 +420,7 @@ export function Dashboard({
                     {rows.map((s) => (
                       <article key={s.id} className="service-tile">
                         <div className="sp-row">
+                          <Selection item={s} controls={controls} />
                           <Badge item={s} />
                           <button
                             className="truncate grow text-left"
@@ -397,6 +430,13 @@ export function Dashboard({
                             {s.name}
                           </button>
                           <Actions item={s} run={run} />
+                        </div>
+                        <div className="sp-row justify-between">
+                          <Indicator item={s} r={controls.byId.get(s.id)} />
+                          {controls.byId.get(s.id)?.restart_required && (
+                            <small>Restart required</small>
+                          )}
+                          <Buttons item={s} controls={controls} />
                         </div>
                         <p>
                           {categories[s.category]} · {types[s.project_type]} ·{" "}
@@ -417,6 +457,9 @@ export function Dashboard({
                     <table aria-label={label || "Services"}>
                       <thead>
                         <tr>
+                          <th>
+                            <span className="sr-only">Select</span>
+                          </th>
                           {visible.map((k) => (
                             <th
                               key={k}
@@ -447,7 +490,9 @@ export function Dashboard({
                             onClick={(e) => {
                               if (
                                 (e.target as HTMLElement).closest("td") &&
-                                !(e.target as HTMLElement).closest("button")
+                                !(e.target as HTMLElement).closest(
+                                  "button,input",
+                                )
                               )
                                 run("view", s);
                             }}
@@ -466,6 +511,9 @@ export function Dashboard({
                               row?.querySelector("button")?.focus();
                             }}
                           >
+                            <td>
+                              <Selection item={s} controls={controls} />
+                            </td>
                             {visible.map((k) => (
                               <td key={k}>
                                 {k === "name" ? (
@@ -478,13 +526,45 @@ export function Dashboard({
                                       {s.name}
                                     </span>
                                   </button>
+                                ) : k === "runtime" ? (
+                                  <>
+                                    <Indicator
+                                      item={s}
+                                      r={controls.byId.get(s.id)}
+                                    />
+                                    {controls.byId.get(s.id)
+                                      ?.restart_required && (
+                                      <small className="block">
+                                        Restart required
+                                      </small>
+                                    )}
+                                    {controls.byId.get(s.id)?.last_error && (
+                                      <button
+                                        className="block red"
+                                        onClick={() => run("view", s)}
+                                      >
+                                        {controls.byId.get(s.id)?.forced
+                                          ? "View Warning"
+                                          : "View Error"}
+                                      </button>
+                                    )}
+                                  </>
+                                ) : k === "pid" ? (
+                                  (controls.byId.get(s.id)?.pid ?? "—")
+                                ) : k === "uptime" ? (
+                                  uptime(
+                                    controls.byId.get(s.id)?.uptime_seconds,
+                                  )
                                 ) : (
                                   <Cell item={s} column={k} items={items} />
                                 )}
                               </td>
                             ))}
                             <td>
-                              <Actions item={s} run={run} />
+                              <div className="sp-row runtime-actions">
+                                <Buttons item={s} controls={controls} />
+                                <Actions item={s} run={run} />
+                              </div>
                             </td>
                           </tr>
                         ))}
@@ -509,7 +589,13 @@ export function Dashboard({
         </Suspense>
       )}
       {active?.action === "view" && (
-        <Drawer item={active.item} items={items} run={run} close={close} />
+        <Drawer
+          controls={controls}
+          item={items.find((s) => s.id === active.item.id) ?? active.item}
+          items={items}
+          run={run}
+          close={close}
+        />
       )}
       {active?.action === "remove" && (
         <Modal
@@ -523,6 +609,11 @@ export function Dashboard({
               Only the StackPilot configuration will be removed. Your project
               files and local repository will not be deleted.
             </p>
+            {removing && (
+              <p className="sp-warning">
+                The managed process group will be stopped before removal.
+              </p>
+            )}
             {mutate.error && (
               <p role="alert" className="red">
                 {mutate.error.message}
@@ -541,19 +632,26 @@ export function Dashboard({
               variant="destructive"
               disabled={mutate.isPending}
               onClick={() =>
-                mutate.mutate(() => services.remove(active.item.id), {
-                  onSuccess: () => {
-                    close();
-                    notify("Service removed");
+                mutate.mutate(
+                  async () => {
+                    if (removing) await runtime.single(active.item.id, "stop");
+                    return services.remove(active.item.id);
                   },
-                })
+                  {
+                    onSuccess: () => {
+                      close();
+                      notify("Service removed");
+                    },
+                  },
+                )
               }
             >
-              Remove Service
+              {removing ? "Stop and Remove" : "Remove Service"}
             </Button>
           </footer>
         </Modal>
       )}
+      <Review controls={controls} />
     </section>
   );
 }

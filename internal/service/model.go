@@ -49,6 +49,7 @@ type Config struct {
 
 type Service struct {
 	Config
+	Trusted          bool        `json:"trusted"`
 	ID               string      `json:"id"`
 	WorkspaceID      string      `json:"workspace_id"`
 	CreatedAt        time.Time   `json:"created_at"`

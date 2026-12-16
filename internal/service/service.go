@@ -8,16 +8,28 @@ import (
 	"fmt"
 
 	"stackpilot/internal/filesystem"
+	"stackpilot/internal/process"
 )
 
 type Manager struct {
-	db    *sql.DB
-	roots filesystem.Roots
+	db      *sql.DB
+	roots   filesystem.Roots
+	runtime *process.Manager
 }
 
-func New(db *sql.DB, roots filesystem.Roots) *Manager { return &Manager{db, roots} }
+func New(db *sql.DB, roots filesystem.Roots, runtime *process.Manager) *Manager {
+	return &Manager{db, roots, runtime}
+}
 
 func (m *Manager) List(ctx context.Context, workspaceID string) ([]Service, error) {
+	items, err := m.saved(ctx, workspaceID)
+	for i := range items {
+		m.inspect(&items[i])
+	}
+	return items, err
+}
+
+func (m *Manager) saved(ctx context.Context, workspaceID string) ([]Service, error) {
 	tx, err := m.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -33,13 +45,16 @@ func (m *Manager) List(ctx context.Context, workspaceID string) ([]Service, erro
 	if err = tx.Commit(); err != nil {
 		return nil, err
 	}
-	for i := range items {
-		m.inspect(&items[i])
-	}
+
 	return items, nil
 }
+
+func (m *Manager) record(ctx context.Context, id string) (Service, error) {
+	return scan(m.db.QueryRowContext(ctx, selection+"WHERE id=?", id))
+}
+
 func (m *Manager) Get(ctx context.Context, id string) (Service, error) {
-	s, err := scan(m.db.QueryRowContext(ctx, selection+"WHERE id=?", id))
+	s, err := m.record(ctx, id)
 	if err == nil {
 		m.inspect(&s)
 	}
@@ -67,6 +82,9 @@ func (m *Manager) persist(ctx context.Context, tx *sql.Tx, s Service, create boo
 	if err := save(ctx, tx, &s, create); err != nil {
 		return Service{}, err
 	}
+	if err := tx.QueryRowContext(ctx, "SELECT trusted FROM services WHERE id=?", s.ID).Scan(&s.Trusted); err != nil {
+		return Service{}, err
+	}
 	if err := tx.Commit(); err != nil {
 		return Service{}, err
 	}
@@ -83,6 +101,11 @@ func (m *Manager) Update(ctx context.Context, id string, c Changes) (Service, er
 	s, err := scan(tx.QueryRowContext(ctx, selection+"WHERE id=?", id))
 	if err != nil {
 		return Service{}, err
+	}
+	if c.Mode != nil && *c.Mode != s.Mode {
+		if err = m.runtime.CheckIdle(id, ""); err != nil {
+			return Service{}, err
+		}
 	}
 	valid := map[string]bool{}
 	for _, e := range s.Endpoints {
@@ -131,13 +154,27 @@ func (m *Manager) Duplicate(ctx context.Context, id string) (Service, error) {
 }
 
 func (m *Manager) Delete(ctx context.Context, id string) error {
-	result, err := m.db.ExecContext(ctx, "DELETE FROM services WHERE id=?", id)
+	tx, err := m.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err = m.runtime.CheckIdle(id, ""); err != nil {
+		return err
+	}
+	result, err := tx.ExecContext(ctx, "DELETE FROM services WHERE id=?", id)
 	if err != nil {
 		return err
 	}
 	n, err := result.RowsAffected()
 	if err == nil && n == 0 {
 		return ErrMissing
+	}
+	if err != nil {
+		return err
+	}
+	if err = tx.Commit(); err == nil {
+		m.runtime.Forget(id, "")
 	}
 	return err
 }

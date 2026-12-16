@@ -1,0 +1,166 @@
+import { request } from "../../services/api";
+import type { Service } from "./model";
+import { useState } from "react";
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+  keepPreviousData,
+} from "@tanstack/react-query";
+import { useActions } from "../workspaces/actions";
+
+export type Operation = "start" | "stop" | "restart";
+export type Runtime = {
+  service_id: string;
+  state:
+    | "stopped"
+    | "starting"
+    | "running"
+    | "stopping"
+    | "restarting"
+    | "failed"
+    | "exited"
+    | "unknown";
+  ownership: "managed" | "external" | "unknown";
+  pid: number | null;
+  process_group_id: number | null;
+  uptime_seconds: number | null;
+  started_at: string | null;
+  exited_at: string | null;
+  last_exit_code: number | null;
+  last_exit_signal: string | null;
+  last_error: string | null;
+  restart_required: boolean;
+  stop_requested: boolean;
+  forced: boolean;
+  stdout?: string;
+  stderr?: string;
+};
+type Result = { service_id: string; result: string; message?: string };
+type Intent = {
+  action: Operation;
+  scope: "single" | "selected" | "all";
+  targets: Service[];
+  review: Service[];
+};
+export const runtime = {
+  list: (id: string, details: string, signal: AbortSignal) =>
+    request<Runtime[]>(
+      "workspaces/" +
+        id +
+        "/runtime" +
+        (details ? "?details=" + encodeURIComponent(details) : ""),
+      "GET",
+      undefined,
+      signal,
+    ),
+  trust: (s: Service) =>
+    request<void>("services/" + s.id + "/trust", "POST", {
+      updated_at: s.updated_at,
+    }),
+  single: (id: string, action: Operation) =>
+    request<Runtime>("services/" + id + "/" + action, "POST"),
+  bulk: (id: string, action: Operation, ids?: string[]) =>
+    request<Result[]>(
+      "workspaces/" + id + "/" + (ids ? "services/actions" : action),
+      "POST",
+      ids ? { action, service_ids: ids } : undefined,
+    ),
+};
+export function uptime(seconds?: number | null) {
+  if (seconds == null) return "—";
+  if (seconds < 60) return seconds + "s";
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return minutes + "m " + (seconds % 60) + "s";
+  return Math.floor(minutes / 60) + "h " + (minutes % 60) + "m";
+}
+export function label(s: Service, r?: Runtime) {
+  if (s.execution_mode === "external") return "External";
+  return r ? r.state.charAt(0).toUpperCase() + r.state.slice(1) : "Unavailable";
+}
+export function useRuntime(id: string, items: Service[], details: string) {
+  const { notify } = useActions();
+  const client = useQueryClient();
+  const [selected, select] = useState<string[]>([]);
+  const [review, setReview] = useState<Intent>();
+  const [results, show] = useState<Result[]>([]);
+  const query = useQuery({
+    queryKey: ["runtime", id, details],
+    queryFn: ({ signal }) => runtime.list(id, details, signal),
+    enabled: !!items.length,
+    placeholderData: keepPreviousData,
+    refetchInterval: 2000,
+    refetchIntervalInBackground: false,
+    staleTime: 0,
+    retry: false,
+    gcTime: 0,
+  });
+  const byId = new Map(
+    (query.isError ? [] : query.data)?.map((r) => [r.service_id, r]),
+  );
+  const chosen = items.filter(
+    (s) => selected.includes(s.id) && s.execution_mode === "local",
+  );
+  const mutation = useMutation({
+    mutationFn: async ({ action, scope, targets, review }: Intent) => {
+      for (const s of review) await runtime.trust(s);
+      if (scope === "single") {
+        await runtime.single(targets[0].id, action);
+        return [];
+      }
+      return runtime.bulk(
+        id,
+        action,
+        scope === "all" ? undefined : targets.map((s) => s.id),
+      );
+    },
+    onSuccess: (data) => {
+      show(data);
+      select([]);
+    },
+    onError: (e) => notify(e.message),
+    onSettled: async () => {
+      setReview(undefined);
+      await Promise.all(
+        ["runtime", "services"].map((k) =>
+          client.invalidateQueries({ queryKey: [k, id] }),
+        ),
+      );
+    },
+  });
+  function run(
+    action: Operation,
+    s?: Service,
+    scope: Intent["scope"] = "single",
+  ) {
+    if (mutation.isPending) return;
+    const targets = s ? [s] : scope === "all" ? items : chosen;
+    const review = targets.filter(
+      (item) =>
+        action !== "stop" &&
+        item.execution_mode === "local" &&
+        item.enabled &&
+        !item.trusted &&
+        (action === "restart" || byId.get(item.id)?.state !== "running"),
+    );
+    const intent = { action, scope, targets, review };
+    show([]);
+    if (review.length) setReview(intent);
+    else mutation.mutate(intent);
+  }
+  return {
+    byId,
+    chosen,
+    select,
+    selected,
+    run,
+    busy: mutation.isPending,
+    unavailable: query.isError,
+    review,
+    results,
+    dismiss: () => show([]),
+    cancel: () => setReview(undefined),
+    confirm: () => review && mutation.mutate(review),
+  };
+}
+export type Controls = ReturnType<typeof useRuntime>;

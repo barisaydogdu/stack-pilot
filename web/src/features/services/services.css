@@ -484,7 +484,7 @@
 label[for="service-directory"] {
   margin-bottom: 6px;
 }
-body:has(.sp-modal) .toast {
+body:has(.sp-modal, .service-panel) .toast {
   bottom: auto;
   top: 12px;
   left: 12px;
@@ -634,4 +634,121 @@ body:has(.sp-modal) .toast {
   .review > div {
     grid-template-columns: 108px minmax(0, 1fr);
   }
+}
+.runtime-bar,
+.bulk-results {
+  margin-bottom: 14px;
+  padding: 10px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+.runtime-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.runtime-bar > div:first-child {
+  gap: 16px;
+}
+.runtime {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 520;
+  color: var(--secondary);
+}
+.runtime::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  background: currentColor;
+  border-radius: 50%;
+}
+.runtime.running {
+  color: var(--success);
+}
+.runtime.failed {
+  color: var(--error);
+}
+.runtime.starting,
+.runtime.restarting {
+  color: #568bea;
+}
+.runtime.stopping {
+  color: #cc9025;
+}
+.runtime.external {
+  color: var(--active);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .runtime.starting::before,
+  .runtime.restarting::before,
+  .runtime.stopping::before {
+    animation: pulse 1s ease-in-out infinite alternate;
+  }
+  @keyframes pulse {
+    to {
+      opacity: 0.35;
+    }
+  }
+}
+.service-panel .runtime-actions {
+  gap: 0;
+  justify-content: end;
+}
+.service-panel .runtime-actions button {
+  width: 28px;
+  height: 30px;
+}
+.runtime-actions .lucide-play {
+  color: var(--success);
+}
+.runtime-actions .lucide-square {
+  color: var(--error);
+}
+.sp-modal pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 155px;
+  overflow: auto;
+  font:
+    12px/1.5 "JetBrains Mono Variable",
+    monospace;
+  background: var(--bg);
+  padding: 10px;
+  border-radius: 6px;
+  margin-top: 6px;
+}
+.sp-modal.review-commands {
+  z-index: 24;
+}
+.sp-overlay:has(+ .review-commands) {
+  z-index: 23;
+}
+.service-table input[type="checkbox"],
+.service-tile input[type="checkbox"] {
+  accent-color: var(--accent);
+  cursor: pointer;
+  width: 14px;
+  height: 14px;
+}
+.service-table table :is(td, th) {
+  padding-inline: 7px;
+}
+.service-table table :is(th, td):last-child {
+  position: sticky;
+  right: 0;
+  background: var(--surface);
+}
+.bulk-results details {
+  max-height: 140px;
+  overflow: auto;
+}
+.bulk-results summary {
+  cursor: pointer;
+  color: var(--secondary);
 }

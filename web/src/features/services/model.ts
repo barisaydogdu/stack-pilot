@@ -111,6 +111,7 @@ export type Config = Command & {
   enabled: boolean;
 };
 export type Service = Config & {
+  trusted: boolean;
   id: string;
   workspace_id: string;
   created_at: string;

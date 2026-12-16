@@ -1,3 +1,4 @@
+import { runtime, uptime, type Runtime } from "./runtime";
 import { beforeEach, describe, it, expect, vi } from "vitest";
 import { render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -16,6 +17,7 @@ import type { Workspace } from "../../types/workspace";
 
 const app: Service = {
   ...defaults,
+  trusted: false,
   id: "one",
   name: "Main API",
   description: "Local API",
@@ -60,6 +62,7 @@ const detected: Detection = {
   warnings: [],
 };
 beforeEach(() => {
+  vi.spyOn(runtime, "list").mockResolvedValue([idle]);
   vi.spyOn(services, "list").mockResolvedValue([app]);
   vi.spyOn(services, "browse").mockResolvedValue({
     path: "/projects",
@@ -246,5 +249,140 @@ describe("Service configuration", () => {
         arguments: ["one", "two words", "", "a'b"],
       }),
     ).toBe("'./start here' one 'two words' '' 'a'\\''b'");
+  });
+});
+
+const idle: Runtime = {
+  service_id: "one",
+  state: "stopped",
+  ownership: "unknown",
+  started_at: null,
+  exited_at: null,
+  pid: null,
+  process_group_id: null,
+  uptime_seconds: null,
+  last_error: null,
+  last_exit_code: null,
+  last_exit_signal: null,
+  restart_required: false,
+  forced: false,
+  stop_requested: false,
+};
+const running: Runtime = {
+  ...idle,
+  state: "running",
+  ownership: "managed",
+  pid: 18234,
+  process_group_id: 18234,
+  uptime_seconds: 147,
+};
+describe("Runtime", () => {
+  it("reviews once, prevents duplicate launch and refreshes the workspace after restart and stop", async () => {
+    const trust = vi.spyOn(runtime, "trust").mockResolvedValue(undefined);
+    let finish!: () => void;
+    const single = vi
+      .spyOn(runtime, "single")
+      .mockImplementation(async (_, op) => {
+        if (op === "start")
+          await new Promise<void>((resolve) => (finish = resolve));
+        const state = op === "stop" ? idle : running;
+        vi.mocked(services.list).mockResolvedValue([{ ...app, trusted: true }]);
+        vi.mocked(runtime.list).mockResolvedValue([state]);
+        return state;
+      });
+    const user = setup();
+    await user.click(
+      await screen.findByRole("button", { name: "Start Main API" }),
+    );
+    expect(screen.getByRole("dialog")).toHaveTextContent("/projects/api");
+    expect(single).not.toHaveBeenCalled();
+    await user.click(button("Trust and Start"));
+    expect(trust).toHaveBeenCalledWith(app);
+    expect(button("Trust and Start")).toBeDisabled();
+    finish();
+    expect(await screen.findByText("18234")).toBeVisible();
+    expect(screen.getByText("2m 27s")).toBeVisible();
+    expect(screen.getByText("Running")).toBeVisible();
+    await user.click(button("Restart Main API"));
+    await waitFor(() => expect(single).toHaveBeenCalledWith("one", "restart"));
+    await waitFor(() => expect(button("Stop Main API")).toBeEnabled());
+    await user.click(button("Stop Main API"));
+    expect(await screen.findByText("Stopped")).toBeVisible();
+    expect(single).toHaveBeenCalledTimes(3);
+    expect(trust).toHaveBeenCalledTimes(1);
+    expect(uptime(3700)).toBe("1h 1m");
+    expect(uptime(null)).toBe("—");
+  });
+  it("shows errors, plain text diagnostics, retry and restart required", async () => {
+    vi.mocked(services.list).mockResolvedValue([{ ...app, trusted: true }]);
+    vi.mocked(runtime.list).mockResolvedValue([
+      {
+        ...idle,
+        state: "failed",
+        last_error: "Exited with code 7",
+        last_exit_code: 7,
+        stderr: "<b>error</b>",
+      },
+    ]);
+    const retry = vi.spyOn(runtime, "single").mockImplementation(async () => {
+      vi.mocked(runtime.list).mockResolvedValue([
+        { ...running, restart_required: true },
+      ]);
+      return running;
+    });
+    const user = setup();
+    await user.click(await screen.findByText("View Error"));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveTextContent("Exited with code 7");
+    expect(dialog).toHaveTextContent("<b>error</b>");
+    await user.click(button("Retry"));
+    await waitFor(() => expect(retry).toHaveBeenCalledWith("one", "start"));
+    expect(await screen.findByText(/Restart required to apply/)).toBeVisible();
+    expect(button("Copy PID")).toBeInTheDocument();
+  });
+  it("keeps disabled managed services stoppable and hides external actions", async () => {
+    vi.mocked(services.list).mockResolvedValue([
+      { ...app, enabled: false },
+      { ...app, id: "two", name: "IDE", execution_mode: "external" },
+    ]);
+    vi.mocked(runtime.list).mockResolvedValue([
+      running,
+      { ...idle, service_id: "two", state: "unknown", ownership: "external" },
+    ]);
+    setup();
+    expect(
+      await screen.findByRole("button", { name: "Stop Main API" }),
+    ).toBeEnabled();
+    expect(
+      screen.queryByRole("button", { name: "Restart Main API" }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: /^(Stop|Start|Restart) IDE/ }),
+    ).toBeNull();
+    expect(button("Start All")).toBeDisabled();
+  });
+  it("targets selected records and reports independent workspace results", async () => {
+    vi.mocked(services.list).mockResolvedValue([{ ...app, trusted: true }]);
+    const bulk = vi
+      .spyOn(runtime, "bulk")
+      .mockResolvedValue([{ service_id: "one", result: "started" }]);
+    const user = setup();
+    await user.click(await screen.findByLabelText("Select Main API"));
+    await user.click(button("Start Selected"));
+    await waitFor(() =>
+      expect(bulk).toHaveBeenCalledWith("id", "start", ["one"]),
+    );
+    expect(await screen.findByText("1 requested")).toBeVisible();
+    await user.click(button("Restart All"));
+    await waitFor(() =>
+      expect(bulk).toHaveBeenCalledWith("id", "restart", undefined),
+    );
+  });
+  it("shows unavailable instead of inventing a stopped state", async () => {
+    vi.mocked(runtime.list).mockRejectedValue(new Error("offline"));
+    setup();
+    expect(await screen.findByText("Runtime unavailable")).toBeVisible();
+    expect(screen.queryByText("Stopped")).toBeNull();
+    expect(button("Start All")).toBeDisabled();
   });
 });

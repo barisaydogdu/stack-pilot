@@ -13,7 +13,7 @@ import (
 )
 
 const selection = `SELECT id,workspace_id,name,description,category,project_type,execution_mode,
- working_directory,executable,arguments_json,browser_url,tags_json,enabled,created_at,updated_at,
+ working_directory,executable,arguments_json,browser_url,tags_json,enabled,trusted,created_at,updated_at,
  (SELECT json_group_array(json_object('id',e.id,'name',e.name,'host',e.host,'protocol',e.protocol,
  'port',e.port,'path',e.path,'is_primary',json(iif(e.is_primary,'true','false'))) ORDER BY position)
  FROM service_endpoints e WHERE e.service_id=s.id),
@@ -24,7 +24,7 @@ const selection = `SELECT id,workspace_id,name,description,category,project_type
 func scan(row interface{ Scan(...any) error }) (Service, error) {
 	var s Service
 	var args, tags, endpoints, refs, created, updated string
-	err := row.Scan(&s.ID, &s.WorkspaceID, &s.Name, &s.Description, &s.Category, &s.ProjectType, &s.Mode, &s.Directory, &s.Executable, &args, &s.BrowserURL, &tags, &s.Enabled, &created, &updated, &endpoints, &refs)
+	err := row.Scan(&s.ID, &s.WorkspaceID, &s.Name, &s.Description, &s.Category, &s.ProjectType, &s.Mode, &s.Directory, &s.Executable, &args, &s.BrowserURL, &tags, &s.Enabled, &s.Trusted, &created, &updated, &endpoints, &refs)
 	if errors.Is(err, sql.ErrNoRows) {
 		return s, ErrMissing
 	}

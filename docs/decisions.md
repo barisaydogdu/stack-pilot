@@ -15,9 +15,16 @@
 - Keep environment file references opt-in and relative. Presence is checked on demand. File contents, variable resolution, production selection and injection have no place in Phase 2. A Makefile or script may already handle its own environment.
 - Compare configured protocol, case-insensitive host, port and path for possible overlaps. Duplicate mappings warn without blocking. Only a later runtime inspector can observe actual port use.
 
+## Phase 3
+
+- Treat saved executable settings as code. Require a private bearer token for data access, a version-bound review for first execution and reapproval after execution edits. New copies get no approval. The application never sources shell startup files or loads referenced environment files.
+- Use one manager per backend, in-memory ownership and a reservation per service. SQLite transactions protect deletion checks. A reservation always reloads after admission. Runtime never relies on saved PIDs. Accept the cost of an explicit new launch after a backend restart.
+- Use a Linux session per run and subreaper adoption to handle wrapper commands. Keep one Wait owner and separate pipes. Timeout escalation addresses ignored SIGTERM. Keep escaped descendants outside the contract. See the [ownership design](process-management.md).
+- Use independent synchronous operations and bounded workers. A stopped restart starts once. Disabled services stay stoppable. A worker can run without endpoints. Browser cancellation has no authority over an accepted process.
+- Poll one workspace at a time and fetch diagnostic tails only for the open drawer. Retain 16 KiB per stream, with best-effort redaction and plain-text rendering. Streaming, dependency ordering and probes remain future work.
+
 ## Constraints for later phases
 
-- Phase 3 must start only explicitly requested local services using separate executable and argument values in the configured directory. Revalidate paths at launch. Track process ownership, process groups and children, shut down gracefully and distinguish lifecycle state from configuration and future readiness. One executable may expose many protocols or none. Client libraries belong on configured connections because they have no independent lifecycle.
 - Phases 3–5 separate runtime from health. Endpoint-specific and process-specific probes allow readiness to differ from process existence. A required startup condition gates its dependent. Optional failures warn or degrade. Sorting only blocking edges prevents false cycles from two-way communication.
 - Phases 6–7 keep ownership explicit for native, Docker, Compose, external and debug execution. Infrastructure uses the same model. Readiness cannot confer permission to terminate an IDE, terminal or independently managed process. Delve launch and external observation have different ownership.
 - Phases 8–12 preserve protocol and connection choices through environment mappings, portable profiles, graphs, monitoring, hybrid environments and CLI workflows. Reuse the same domain rules across interfaces.

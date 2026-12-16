@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import "@fontsource-variable/inter/index.css";
 import "@fontsource-variable/jetbrains-mono/index.css";
 import "./styles/base.css";
+import { Unlock } from "./app/Unlock";
 import { App } from "./app/App";
 
 const client = new QueryClient({
@@ -17,7 +18,9 @@ createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <QueryClientProvider client={client}>
       <BrowserRouter>
-        <App />
+        <Unlock>
+          <App />
+        </Unlock>
       </BrowserRouter>
     </QueryClientProvider>
   </StrictMode>,

@@ -4,7 +4,7 @@
 
 The Go executable delegates startup and shutdown to internal/app. Configuration resolves XDG directories and the loopback port. The database package opens SQLite and applies embedded numbered SQL migrations transactionally. The server composes Chi middleware and routes. The workspace handler decodes HTTP input and maps domain errors, the service validates changes and implements operations, and the repository uses parameterized database/sql calls with request contexts.
 
-A browser on Vite sends same-origin /api requests through its loopback proxy. React Router selects the page. TanStack Query caches the typed client's responses. Mutations invalidate workspace data. React Hook Form and Zod provide immediate feedback. Browser storage holds only appearance preferences. No service runtime exists here.
+A browser on Vite sends same-origin /api requests through its loopback proxy. React Router selects the page. TanStack Query caches the typed client's responses. Mutations invalidate workspace data. React Hook Form and Zod provide immediate feedback. Browser storage holds appearance preferences and a tab-scoped local token. The backend owns service runtime.
 
 SQLite stores applied versions in schema_migrations and workspace records in workspaces. The text primary key is the future foreign key target. Names have a unique case-insensitive key. Description, root_directory, icon and color are strings. is_pinned is constrained to 0 or 1. created_at, updated_at and nullable last_opened_at use UTC. Opening is an explicit POST. Deletion touches only the row.
 
@@ -12,7 +12,7 @@ SQLite stores applied versions in schema_migrations and workspace records in wor
 
 The migration runner sorts zero-padded SQL filenames and records each applied filename inside the same transaction. SQLite uses one connection with foreign keys, a five-second busy timeout and immediate write transactions. Partial updates read and change the current record in one transaction. Fixed-width UTC timestamps sort chronologically. A unique Unicode case-folded name_key prevents collisions even during concurrent creation. Indexes cover default and creation ordering.
 
-Chi middleware accepts configured loopback hosts and local browser origins, adds a request ID, logs structured status and timing, recovers panics and limits JSON bodies to 32 KiB. The HTTP server allows five seconds for headers, ten for reads, fifteen for writes and sixty for idle connections. SIGINT and SIGTERM start a five-second shutdown window before database closure.
+Chi middleware accepts configured loopback hosts and local browser origins, adds a request ID, logs structured status and timing, recovers panics and limits JSON bodies to 32 KiB. The HTTP server allows five seconds for headers, ten for reads, 180 for writes, including synchronous bulk operations, and sixty for idle connections. SIGINT and SIGTERM start coordinated HTTP and process shutdown before database closure.
 
 | Method and path under `/api/v1` | Successful response |
 | --- | --- |
@@ -82,9 +82,30 @@ Optional fields include `description` and `browser_url`. Responses include `dire
 - Make inspection prefers GNUmakefile, then Makefile. It extracts up to 128 simple literal targets and prioritizes development names. Includes, generated rules, variable expansion, conditional semantics and recipes are not evaluated. A suggestion is not a guarantee that a command will work. Targets remain independent.
 - Node discovery uses packageManager or npm, pnpm, Yarn and Bun lockfiles, script names and dependency keys. It recognizes Next.js, Nuxt, React and Vue. Other markers include requirements.txt, pyproject.toml, Maven and Gradle files, .csproj, .sln, Cargo.toml, Dockerfile, Compose files and shell scripts. Only explicit port hints such as development flags and EXPOSE are suggested.
 - Discovery lists common environment filenames without opening them. Relative file references may include subdirectories such as `config/.env`. Existence is computed independently. Values are never imported, logged or injected.
-- `internal/command` tokenizes literal single-line commands, preserving quotes' grouping, escapes, empty arguments and order. Unsupported shell operators, redirections, substitutions and expansions fail validation. Simple commands are never wrapped in a shell. No executable lookup or launch occurs.
+- `internal/command` tokenizes literal single-line commands, preserving quotes' grouping, escapes, empty arguments and order. Unsupported shell operators, redirections, substitutions and expansions fail validation. Simple commands are never wrapped in a shell. Parsing performs no executable lookup or launch.
 
-## Future runtime boundaries
+## Phase 3 native lifecycle
+
+The application constructs one [process manager](process-management.md). The service layer converts saved records into launch snapshots and coordinates actions. Workspace and service deletes check the same registry inside write transactions. Migration 003 adds a default-off trusted flag and an invalidation trigger. No runtime PID, output or state is persisted.
+
+All API calls except GET /health require `Authorization: Bearer <token>` with the private XDG config token. The proxy checks its incoming host before rewriting Host. The backend checks Host and Origin, uses constant-time token comparison and serves no permissive CORS headers. The browser explicitly attaches the header. There are no ambient authentication cookies. Use the same /api/v1 prefix as above.
+
+| Method and path | Contract |
+| --- | --- |
+| POST /services/{id}/trust | Send the saved `updated_at` in a JSON object after review. Returns 204 or a conflict on a stale version. |
+| POST /services/{id}/start | Empty body. Returns the current runtime snapshot, including for an already running instance. |
+| POST /services/{id}/stop | Empty body. Waits for group cleanup, safe when already stopped. |
+| POST /services/{id}/restart | Empty body. Waits for cleanup and reloads configuration. Starts an idle service once. |
+| GET /services/{id}/runtime | Snapshot with recent diagnostics |
+| GET /workspaces/{id}/runtime | Snapshot array. Optional `?details=serviceID` includes diagnostics for the open drawer only. |
+| POST /workspaces/{id}/start, /stop or /restart | Empty body. Returns per-service outcomes for the workspace. |
+| POST /workspaces/{id}/services/actions | Send `{"action":"start","service_ids":["id1","id2"]}`. Start, stop and restart use lowercase keys. IDs must be distinct and belong to the workspace. |
+
+Lifecycle successes use 200 with synchronous results. Bulk entries contain `service_id`, `result` and an optional message. A started result confirms launch. A later exit can change the next snapshot. Invalid selections and launch errors use 422, missing records 404, state or trust conflicts 409 and shutdown 503. An independent failure in a valid batch appears in its result array. Lifecycle endpoints never accept command fields.
+
+A snapshot contains `service_id`, `state`, `ownership`, `pid`, `process_group_id`, `started_at`, `exited_at`, `uptime_seconds`, `last_exit_code`, `last_exit_signal`, `last_error`, `stop_requested`, `forced` and `restart_required`. Unavailable measurements are null. Detail responses may include `stdout` and `stderr`. TanStack Query owns a single visible workspace polling request every two seconds. Selecting a drawer changes the details parameter. Abort signals cancel superseded reads. Mutations invalidate runtime and configuration queries.
+
+## Runtime boundaries
 
 | Concept | Responsibility | Phase |
 | --- | --- | --- |

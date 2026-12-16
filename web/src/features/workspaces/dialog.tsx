@@ -194,7 +194,8 @@ function ErrorText({ message }: { message?: string }) {
 }
 
 function ConfirmDialog({ item, busy, close }: Close & { item: Workspace }) {
-  const remove = useDeleteWorkspace();
+  const [stop, setStop] = useState(false);
+  const remove = useDeleteWorkspace(stop);
   const navigate = useNavigate();
   const match = useMatch("/workspaces/:id");
   const { notify } = useActions();
@@ -206,6 +207,9 @@ function ConfirmDialog({ item, busy, close }: Close & { item: Workspace }) {
           navigate("/workspaces", { replace: true });
         close();
         notify("Workspace deleted");
+      },
+      onError: (e) => {
+        if (e instanceof ApiError && e.status === 409) setStop(true);
       },
       onSettled: () => busy(false),
     });
@@ -227,7 +231,7 @@ function ConfirmDialog({ item, busy, close }: Close & { item: Workspace }) {
           disabled={remove.isPending}
         >
           <Trash2 />
-          Delete Workspace
+          {stop ? "Stop All and Delete" : "Delete Workspace"}
         </Button>
       </footer>
     </>

@@ -6,12 +6,15 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
+
 	"stackpilot/internal/httpapi"
+	"stackpilot/internal/process"
 )
 
 func Register(r chi.Router, m *Manager, logger *slog.Logger) {
 	respond := func(w http.ResponseWriter, status int, result any, err error) {
 		var fields Fields
+		var launch process.LaunchError
 		switch {
 		case err == nil:
 			if status == 204 {
@@ -19,6 +22,12 @@ func Register(r chi.Router, m *Manager, logger *slog.Logger) {
 			} else {
 				httpapi.JSON(w, status, result)
 			}
+		case errors.As(err, &launch):
+			httpapi.Error(w, 422, "launch_failed", err.Error(), nil)
+		case conflict(err):
+			httpapi.Error(w, 409, "process_conflict", err.Error(), nil)
+		case errors.Is(err, process.ErrClosing):
+			httpapi.Error(w, 503, "shutting_down", err.Error(), nil)
 		case errors.As(err, &fields):
 			httpapi.Error(w, 422, "service_validation_failed", fields.Error(), fields)
 		case errors.Is(err, ErrMissing):
@@ -32,6 +41,7 @@ func Register(r chi.Router, m *Manager, logger *slog.Logger) {
 			httpapi.Error(w, 500, "internal_error", "Unable to save or load service configuration", nil)
 		}
 	}
+	m.registerRuntime(r, respond)
 	const collection = "/api/v1/workspaces/{id}/services"
 	const item = "/api/v1/services/{id}"
 	r.Get(collection, func(w http.ResponseWriter, r *http.Request) {

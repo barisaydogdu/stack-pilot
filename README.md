@@ -2,7 +2,7 @@
 
 A Linux-first local workspace manager for developers. See the [specification](PROJECT_SPEC.md), [roadmap](ROADMAP.md), [progress](PROGRESS.md) and [architecture](docs/architecture.md).
 
-StackPilot stores workspaces and service configurations locally. Phase 2 adds Linux directory browsing, static project discovery, structured commands, endpoints and environment file references. Saving a service leaves projects untouched. Process control starts in Phase 3.
+StackPilot stores workspaces and service configurations locally. Phase 2 adds Linux directory browsing, static project discovery, structured commands, endpoints and environment file references. Saving a service leaves projects untouched. Phase 3 adds explicit native process control for trusted Local services. See [process management](docs/process-management.md).
 
 ## Run locally
 
@@ -13,7 +13,13 @@ make setup
 make dev
 ```
 
-Open [Workspaces](http://127.0.0.1:5173/workspaces). The [backend health endpoint](http://127.0.0.1:9473/api/v1/health) reports connectivity, OS and version. Press Ctrl+C to stop both processes. Use Ctrl+K to focus search, Escape to close a dialog and the arrow keys to navigate workspace name links in list view.
+Open [Workspaces](http://127.0.0.1:5173/workspaces). Unlock the tab with the local API token. Read it in another terminal with the same XDG configuration.
+
+```sh
+cat "${XDG_CONFIG_HOME:-$HOME/.config}/stackpilot/api-token"
+```
+
+Keep this token private. It grants access to saved projects and command execution as your user. Close the tab before running another app on the same origin. The [backend health endpoint](http://127.0.0.1:9473/api/v1/health) reports connectivity, OS and version. Press Ctrl+C to stop both processes. Use Ctrl+K to focus search, Escape to close a dialog and the arrow keys to navigate workspace name links in list view.
 
 | Command | Purpose |
 | --- | --- |
@@ -40,7 +46,7 @@ If 9473 is occupied, run `STACKPILOT_PORT=9480 make dev`. Use the same value in 
 5. Add named endpoints as needed. A Go backend can have HTTP on 8080 and gRPC on 50051. A frontend may use HTTP on 5173. Workers can omit endpoints. Check your actual port choices separately. StackPilot compares saved mappings only.
 6. Select environment filenames explicitly or enter project-relative paths. Their order is saved. StackPilot checks existence without reading values. Review and click **Save Service**.
 
-For a project launched by an IDE or a terminal, select **External Service**. The directory and command are optional. Both modes currently store configuration only. **Enable** and **Disable** change a preference. There is no process execution, availability monitoring, Docker integration or environment injection.
+For a project launched by an IDE or a terminal, select **External Service**. The directory and command are optional. StackPilot never adopts or signals External services. **Disable** prevents starting or restarting a Local service. It leaves an existing process available to stop explicitly. No availability probes, Docker lifecycle or environment injection run in this phase.
 
 The browser starts at the workspace root if permitted and available, otherwise at home. By default the backend allows the current home directory. Add existing absolute project roots outside home with a colon-separated list and restart the backend.
 
@@ -50,7 +56,22 @@ STACKPILOT_PROJECT_ROOTS="/mnt/work:/srv/team projects" make dev
 
 Workspace records do not expand this allowlist. See [directory and discovery limits](docs/architecture.md). Removing a service or workspace affects only StackPilot's SQLite records. Duplication copies configuration with new identifiers and keeps the same project paths.
 
+## Run a service
+
+Open the workspace, click **Start** beside an enabled Local service, check the exact command and directory, then choose **Trust and Start**. For example, use `make run dev` in a directory whose Makefile supports both goals. See the [working Makefile and launch examples](docs/process-management.md). StackPilot inherits the backend PATH. Start from your prepared terminal if you use a version manager.
+
+A green Running badge tracks the command process. Verify the application separately. Open **Service Details** for PID, uptime, group, exit information and recent diagnostics. **Restart** waits for group cleanup before launching the latest approved configuration. **Stop** sends SIGTERM and escalates to SIGKILL if needed. Select rows to act on a subset. Workspace actions run independently without dependency ordering.
+
+Browser refresh and closure leave services alive. Stop the backend normally to clean up its groups. Detached programs and backend crashes can leave processes behind. StackPilot never reattaches old PIDs. Keep commands in the foreground.
+
+| Setting | Default | Valid values |
+| --- | --- | --- |
+| `STACKPILOT_STOP_TIMEOUT` | `5s` | Positive Go duration up to `1m` |
+| `STACKPILOT_PARALLEL_STARTS` | `4` | Integer from 1 to 32 |
+
 ## Code map
+
+- `internal/process` owns Linux process groups and bounded diagnostics.
 
 - `cmd/stackpilot` handles signals and starts `internal/app`.
 - `internal/config`, `internal/database` and `migrations` manage local storage.
