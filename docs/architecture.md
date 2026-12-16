@@ -88,7 +88,7 @@ Optional fields include `description` and `browser_url`. Responses include `dire
 
 The application constructs one [process manager](process-management.md). The service layer converts saved records into launch snapshots and coordinates actions. Workspace and service deletes check the same registry inside write transactions. Migration 003 adds a default-off trusted flag and an invalidation trigger. No runtime PID, output or state is persisted.
 
-All API calls except GET /health require `Authorization: Bearer <token>` with the private XDG config token. The proxy checks its incoming host before rewriting Host. The backend checks Host and Origin, uses constant-time token comparison and serves no permissive CORS headers. The browser explicitly attaches the header. There are no ambient authentication cookies. Use the same /api/v1 prefix as above.
+HTTP data routes except GET /health require `Authorization: Bearer <token>` with the private XDG config token. The proxy checks its incoming host before rewriting Host. The backend checks Host and Origin, uses constant-time token comparison and serves no permissive CORS headers. The browser explicitly attaches the header. There are no ambient authentication cookies. Use the same /api/v1 prefix as above.
 
 | Method and path | Contract |
 | --- | --- |
@@ -103,7 +103,20 @@ All API calls except GET /health require `Authorization: Bearer <token>` with th
 
 Lifecycle successes use 200 with synchronous results. Bulk entries contain `service_id`, `result` and an optional message. A started result confirms launch. A later exit can change the next snapshot. Invalid selections and launch errors use 422, missing records 404, state or trust conflicts 409 and shutdown 503. An independent failure in a valid batch appears in its result array. Lifecycle endpoints never accept command fields.
 
-A snapshot contains `service_id`, `state`, `ownership`, `pid`, `process_group_id`, `started_at`, `exited_at`, `uptime_seconds`, `last_exit_code`, `last_exit_signal`, `last_error`, `stop_requested`, `forced` and `restart_required`. Unavailable measurements are null. Detail responses may include `stdout` and `stderr`. TanStack Query owns a single visible workspace polling request every two seconds. Selecting a drawer changes the details parameter. Abort signals cancel superseded reads. Mutations invalidate runtime and configuration queries.
+A snapshot contains `service_id`, `state`, `ownership`, `pid`, `process_group_id`, `started_at`, `exited_at`, `uptime_seconds`, `last_exit_code`, `last_exit_signal`, `last_error`, `stop_requested`, `forced` and `restart_required`. Unavailable measurements are null. Detail responses may include `stdout` and `stderr`. TanStack Query loads initial state and reconciles WebSocket updates. Visible workspace polling is a fallback. Selecting a drawer changes the details parameter. Abort signals cancel superseded reads. Mutations invalidate runtime and configuration queries.
+
+## Phase 4 live events and logs
+
+The composition root builds one `internal/events.Hub` and an `internal/logstream.Store` with limits from XDG-aware application configuration. The native manager binds an execution identity to each launch. The existing pipe readers feed the store. Committed service changes and process transitions publish through the same hub. Chi serves the WebSocket upgrade and log snapshots. No schema migration or external broker is needed.
+
+| Authenticated GET under /api/v1 | Contract |
+| --- | --- |
+| /events | [WebSocket v1](websocket-protocol.md) with explicit scope replacement and heartbeat |
+| /workspaces/{id}/logs | Workspace history and filtered export |
+| /services/{id}/logs | Retained launches of one service |
+| /logs | Explicit global scope with optional workspace filter |
+
+See [queue ownership and shutdown](realtime-events.md) and [retention, cursors and privacy](log-management.md). Runtime responses add instance_id, revision and execution_id when assigned. The React shell owns the connection. The workspace dock and dedicated pages share virtualized log components and keep log batches out of the application query cache.
 
 ## Runtime boundaries
 

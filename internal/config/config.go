@@ -9,9 +9,12 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"stackpilot/internal/logstream"
 )
 
 type Config struct {
+	Logs                         logstream.Limits
 	ConfigDir, DataDir, CacheDir string
 	Port                         int
 	StopTimeout                  time.Duration
@@ -33,6 +36,7 @@ func Load() (Config, error) {
 		return filepath.Join(base, "stackpilot")
 	}
 	c := Config{
+		Logs:        logstream.Defaults,
 		ConfigDir:   path("XDG_CONFIG_HOME", ".config"),
 		DataDir:     path("XDG_DATA_HOME", ".local/share"),
 		CacheDir:    path("XDG_CACHE_HOME", ".cache"),
@@ -56,6 +60,23 @@ func Load() (Config, error) {
 		c.Parallel, err = strconv.Atoi(raw)
 		if err != nil || c.Parallel < 1 || c.Parallel > 32 {
 			return Config{}, errors.New("STACKPILOT_PARALLEL_STARTS must be between 1 and 32")
+		}
+	}
+	for _, setting := range []struct {
+		key           string
+		target        *int
+		unit, maximum int
+	}{
+		{"STACKPILOT_LOG_ENTRIES", &c.Logs.Count, 1, 50000},
+		{"STACKPILOT_LOG_SERVICE_MIB", &c.Logs.ServiceBytes, 1 << 20, 100},
+		{"STACKPILOT_LOG_GLOBAL_MIB", &c.Logs.GlobalBytes, 1 << 20, 512},
+	} {
+		if raw := os.Getenv(setting.key); raw != "" {
+			n, err := strconv.Atoi(raw)
+			if err != nil || n < 1 || n > setting.maximum {
+				return Config{}, fmt.Errorf("%s must be between 1 and %d", setting.key, setting.maximum)
+			}
+			*setting.target = n * setting.unit
 		}
 	}
 	return c, nil

@@ -12,7 +12,9 @@ import (
 
 	"golang.org/x/sys/unix"
 	"stackpilot/internal/command"
+	"stackpilot/internal/events"
 	"stackpilot/internal/filesystem"
+	"stackpilot/internal/logstream"
 )
 
 // StackPilot is the nearest reaper for orphaned grandchildren. Never wait
@@ -21,7 +23,7 @@ func EnableSubreaper() error {
 	return unix.Prctl(unix.PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0)
 }
 
-func launch(roots filesystem.Roots, c Config) (*run, error) {
+func launch(roots filesystem.Roots, c Config, logs *logstream.Store, id events.Identity) (*run, error) {
 	if os.Geteuid() == 0 {
 		return nil, errors.New("Run StackPilot as an unprivileged user")
 	}
@@ -51,11 +53,11 @@ func launch(roots filesystem.Roots, c Config) (*run, error) {
 	cmd.Dir = "/proc/self/fd/" + strconv.Itoa(int(dir.Fd()))
 	cmd.Env = append(os.Environ(), "PWD="+canonical)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	out, err := openStream()
+	out, err := openStream(logs, id, c.Name, "stdout")
 	if err != nil {
 		return nil, err
 	}
-	errOut, err := openStream()
+	errOut, err := openStream(logs, id, c.Name, "stderr")
 	if err != nil {
 		out.writer.Close()
 		out.finish()
@@ -222,7 +224,7 @@ monitor:
 		m.mu.Lock()
 		e.status.PID = nil
 		if e.status.State != "restarting" {
-			e.status.State = "stopping"
+			m.transition(e, "stopping")
 		}
 		m.mu.Unlock()
 		terminate()
@@ -234,6 +236,7 @@ monitor:
 	defer m.mu.Unlock()
 	defer close(r.done)
 	s := &e.status
+	defer m.changed(e, s.State)
 	s.PID = nil
 	s.ExitedAt = &ended
 	s.Forced = forced

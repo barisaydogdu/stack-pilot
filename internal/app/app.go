@@ -11,7 +11,9 @@ import (
 
 	"stackpilot/internal/config"
 	"stackpilot/internal/database"
+	"stackpilot/internal/events"
 	"stackpilot/internal/filesystem"
+	"stackpilot/internal/logstream"
 	"stackpilot/internal/process"
 	"stackpilot/internal/server"
 	"stackpilot/internal/service"
@@ -42,7 +44,8 @@ func Run(ctx context.Context, logger *slog.Logger) error {
 	if err = process.EnableSubreaper(); err != nil {
 		return fmt.Errorf("enable child process cleanup: %w", err)
 	}
-	processes := process.New(roots, cfg.StopTimeout, cfg.Parallel, token)
+	logs := logstream.New(events.New(), cfg.Logs, token)
+	processes := process.NewWithLogs(roots, cfg.StopTimeout, cfg.Parallel, logs)
 	srv := server.New(cfg.Port, logger, workspace.NewService(workspace.NewRepository(db), processes), service.New(db, roots, processes), roots, token)
 	listener, err := net.Listen("tcp", srv.Addr)
 	if err != nil {
@@ -58,12 +61,14 @@ func Run(ctx context.Context, logger *slog.Logger) error {
 	}
 	shutdown, cancel := context.WithTimeout(context.Background(), cfg.StopTimeout+5*time.Second)
 	defer cancel()
+	srv.StopSubscriptions()
 	httpDone := make(chan error, 1)
 	go func() { httpDone <- srv.Shutdown(shutdown) }()
 	cleanup := processes.Shutdown(shutdown)
+	eventsErr := srv.CloseEvents(shutdown)
 	httpErr := <-httpDone
 	if httpErr != nil {
 		srv.Close()
 	}
-	return errors.Join(err, cleanup, httpErr)
+	return errors.Join(err, cleanup, httpErr, eventsErr)
 }

@@ -1,6 +1,7 @@
 import { request } from "../../services/api";
 import type { Service } from "./model";
-import { useState } from "react";
+import { useConnection } from "../realtime/client";
+import { useState, useEffect } from "react";
 import {
   useMutation,
   useQuery,
@@ -11,6 +12,9 @@ import { useActions } from "../workspaces/actions";
 
 export type Operation = "start" | "stop" | "restart";
 export type Runtime = {
+  execution_id?: string;
+  instance_id?: string;
+  revision?: number;
   service_id: string;
   state:
     | "stopped"
@@ -84,19 +88,36 @@ export function useRuntime(id: string, items: Service[], details: string) {
   const [selected, select] = useState<string[]>([]);
   const [review, setReview] = useState<Intent>();
   const [results, show] = useState<Result[]>([]);
+  const connected = useConnection() === "Connected";
+  const [now, tick] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => tick(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
   const query = useQuery({
     queryKey: ["runtime", id, details],
     queryFn: ({ signal }) => runtime.list(id, details, signal),
     enabled: !!items.length,
     placeholderData: keepPreviousData,
-    refetchInterval: 2000,
+    refetchInterval: connected ? false : 3000,
     refetchIntervalInBackground: false,
     staleTime: 0,
     retry: false,
     gcTime: 0,
   });
   const byId = new Map(
-    (query.isError ? [] : query.data)?.map((r) => [r.service_id, r]),
+    (query.isError ? [] : query.data)?.map((r) => [
+      r.service_id,
+      r.pid && r.started_at
+        ? {
+            ...r,
+            uptime_seconds: Math.max(
+              0,
+              Math.floor((now - Date.parse(r.started_at)) / 1000),
+            ),
+          }
+        : r,
+    ]),
   );
   const chosen = items.filter(
     (s) => selected.includes(s.id) && s.execution_mode === "local",
@@ -149,6 +170,7 @@ export function useRuntime(id: string, items: Service[], details: string) {
     else mutation.mutate(intent);
   }
   return {
+    refresh: query.refetch,
     byId,
     chosen,
     select,

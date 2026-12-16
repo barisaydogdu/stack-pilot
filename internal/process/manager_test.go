@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+	"stackpilot/internal/events"
 	"stackpilot/internal/filesystem"
 )
 
@@ -99,9 +100,11 @@ func manager(t *testing.T) (*Manager, Config) {
 	})
 	return m, Config{ID: "test", Workspace: "ws", Mode: "local", Directory: dir, Executable: exe, Arguments: []string{"-test.run=^TestHelper$", "--", "serve"}, Enabled: true, Trusted: true}
 }
+
 func act(ctx context.Context, m *Manager, c Config, action string) (string, error) {
 	return m.Do(ctx, c, action, func(context.Context) (Config, error) { return c, nil })
 }
+
 func runAction(t *testing.T, m *Manager, c Config, action string) Status {
 	t.Helper()
 	if _, err := act(t.Context(), m, c, action); err != nil {
@@ -109,6 +112,7 @@ func runAction(t *testing.T, m *Manager, c Config, action string) Status {
 	}
 	return m.Status(c, true)
 }
+
 func until(t *testing.T, f func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(6 * time.Second)
@@ -119,6 +123,7 @@ func until(t *testing.T, f func() bool) {
 		time.Sleep(10 * time.Millisecond)
 	}
 }
+
 func ready(t *testing.T, c Config, mode string) int {
 	t.Helper()
 	var pid int
@@ -129,6 +134,7 @@ func ready(t *testing.T, c Config, mode string) int {
 	})
 	return pid
 }
+
 func gone(t *testing.T, pid int) {
 	t.Helper()
 	if err := unix.Kill(pid, 0); err != unix.ESRCH {
@@ -382,4 +388,56 @@ func TestExitDuringStop(t *testing.T) {
 		t.Fatal(s)
 	}
 	gone(t, pid)
+}
+
+func TestTenProcessesWithUnreadSubscriber(t *testing.T) {
+	m, base := manager(t)
+	sub := m.Logs.Hub.Subscribe(t.Context(), events.Filter{})
+	defer sub.Close()
+	configs := make([]Config, 10)
+	for i := range configs {
+		c := base
+		c.ID = fmt.Sprintf("load-%d", i)
+		c.Executable = "/bin/sh"
+		c.Arguments = []string{"-c", `(echo "child stdout"; echo "child stderr" >&2); i=0; while [ "$i" -lt 1000 ]; do echo "INFO output $i"; i=$((i+1)); done; exec sleep 60`}
+		configs[i] = c
+		runAction(t, m, c, "start")
+	}
+	until(t, func() bool {
+		for _, c := range configs {
+			s := m.Status(c, true)
+			if s.State != "running" || !strings.Contains(s.Stdout, "output 999") || !strings.Contains(s.Stderr, "child stderr") {
+				return false
+			}
+		}
+		return true
+	})
+	if got := len(m.Logs.Snapshot(events.Filter{}).Rows); got < 10000 {
+		t.Fatal(got)
+	}
+	if _, n, _ := sub.Drain(); n == 0 {
+		t.Fatal("expected subscriber overflow")
+	}
+	start := time.Now()
+	for _, c := range configs {
+		if s := runAction(t, m, c, "stop"); s.State != "stopped" {
+			t.Fatal(s)
+		}
+	}
+	t.Logf("ten sequential stops with unread subscriber: %s", time.Since(start))
+}
+
+func TestStopDuringContinuousOutput(t *testing.T) {
+	m, c := manager(t)
+	c.Executable = "/bin/sh"
+	c.Arguments = []string{"-c", `while true; do echo "INFO streaming"; done`}
+	first := runAction(t, m, c, "start")
+	until(t, func() bool { return len(m.Logs.Snapshot(events.Filter{}).Rows) > 300 })
+	next := runAction(t, m, c, "restart")
+	if first.Execution == next.Execution || next.State != "running" {
+		t.Fatal("restart identity")
+	}
+	if s := runAction(t, m, c, "stop"); s.State != "stopped" {
+		t.Fatal(s)
+	}
 }

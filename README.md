@@ -69,10 +69,15 @@ Browser refresh and closure leave services alive. Stop the backend normally to c
 | `STACKPILOT_STOP_TIMEOUT` | `5s` | Positive Go duration up to `1m` |
 | `STACKPILOT_PARALLEL_STARTS` | `4` | Integer from 1 to 32 |
 
+## Monitor services
+
+The workspace dashboard streams live runtime state and a resizable log dock. Open a service menu and choose **View Logs**. Use the selector for several services or split the view to compare two searches. Click a request ID to correlate matching entries. Open **Logs** inside a workspace or **Global Logs** in the sidebar for a larger viewer. Inspect a row for structured JSON and sanitized text. Export the current filters as text, JSON or JSON Lines.
+
+History survives reloads and service restarts in memory until eviction, metadata removal or backend shutdown. Default limits are 5,000 entries and 5 MiB per service, 100 MiB overall and 64 KiB per line. Masking is best effort. Check private data before sharing. See [log settings, filters and exports](docs/log-management.md), [reconnection and backpressure](docs/realtime-events.md) and the [WebSocket protocol](docs/websocket-protocol.md).
+
 ## Code map
 
-- `internal/process` owns Linux process groups and bounded diagnostics.
-
+- `internal/process` owns Linux process groups. `internal/logstream` frames, sanitizes and retains output. `internal/events` orders publications and manages subscriber queues.
 - `cmd/stackpilot` handles signals and starts `internal/app`.
 - `internal/config`, `internal/database` and `migrations` manage local storage.
 - `internal/server`, `internal/httpapi`, `internal/workspace` and `internal/service` implement the [API](docs/architecture.md). The filesystem, discovery and command packages handle local configuration input.

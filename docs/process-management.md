@@ -63,7 +63,7 @@ One goroutine observes the leader with `waitid(WNOWAIT)` so its identity stays r
 
 Stop sends SIGTERM to the group. A surviving group receives SIGKILL after `STACKPILOT_STOP_TIMEOUT` (default 5s). A leader that finishes first also triggers cleanup of remaining group members. Stop waits up to the grace interval plus two seconds for cleanup. If ownership or cleanup cannot be confirmed, a replacement is blocked. The backend retains the run while it can still observe completion. Processes stuck in uninterruptible kernel I/O may outlive these deadlines.
 
-Two independent pipe readers drain arbitrary bytes into separate 16 KiB circular buffers. The parent closes its writer copies immediately. After group exit each reader has up to 200 ms to reach EOF before forced closure, so inherited descriptors cannot stall Wait. The detail response masks assignment lines, common credential labels, the API token and known sensitive environment values. Arbitrary program output can still contain private data. Inspect it before sharing. Output is plain text and lives in memory until a new launch, removal or backend exit.
+The existing readers send stdout and stderr to separate bounded [log collectors](log-management.md). Each reader frames complete lines, flushes its partial line at EOF and joins its ingestion worker. After group exit each reader has 200 ms to reach EOF before forced descriptor closure. The worker limits draining of queued backlog. Neither an inherited descriptor nor a slow browser owns Wait. Detail snapshots reconstruct the latest 16 KiB per stream from sanitized retained records for that execution and the sanitized partial line. Eviction can shorten these tails. Earlier launches stay available via the log API while retained.
 
 ## Shutdown and limits
 
@@ -71,4 +71,4 @@ SIGINT and SIGTERM close admission, drain HTTP and request group shutdown throug
 
 Use foreground commands whose descendants stay in their managed group. Programs creating separate sessions or groups, daemons, services delegated to another supervisor and interactive terminals are outside this contract. Escaped descendants may survive and are never targeted by name or port. SIGKILL of StackPilot or an abnormal crash may leave processes behind. A fresh backend has no ownership of them and never restores PIDs from disk. Check those processes manually before relaunching. Persistent daemon management remains future work.
 
-Phase 4 can consume the distinct output writers and runtime snapshots for streaming. Phase 5 can gate startup on separately observed readiness. Neither subsystem runs in Phase 3.
+The backend closes WebSocket admission before stopping managed groups. Output and final statuses can still publish during cleanup. [Delivery shutdown](realtime-events.md) joins clients separately from normal HTTP requests. Phase 5 may gate startup on separately observed readiness.

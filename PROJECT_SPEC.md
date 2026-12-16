@@ -22,14 +22,20 @@ Each service belongs to one workspace. Its name is trimmed, unique within that w
 
 Only explicitly approved Local commands may run. One saved service has one native process group, independent of endpoints, category and readiness. The authenticated API and UI support start, stop and restart of one service, selected services or a workspace. Bulk operations have bounded concurrency and independent results. Stop includes disabled managed processes. External processes are never adopted.
 
-Runtime snapshots include ownership, PID, group, uptime, timestamps, exit details, errors and restart requirements. The dashboard polls the current workspace every two seconds while visible. A detail drawer displays bounded stdout and stderr. Running commands survive browser closure. The backend normally shuts down their groups with a configurable grace period. Deletion and mode changes cannot discard active ownership. See [process management](docs/process-management.md) for lifecycle and trust limits.
+Runtime snapshots include ownership, PID, group, uptime, timestamps, exit details, errors and restart requirements. The original Phase 3 dashboard used visible workspace polling. A detail drawer displays bounded stdout and stderr. Running commands survive browser closure. The backend normally shuts down their groups with a configurable grace period. Deletion and mode changes cannot discard active ownership. See [process management](docs/process-management.md) for lifecycle and trust limits.
 
-## Planned product, phases 4–12
+## Implemented in Phase 4
+
+One authenticated loopback WebSocket per unlocked tab carries process transitions, operations and actual stdout, stderr and system events. Runtime snapshots support initial synchronization, refresh, reconnect and fallback. The dashboard log dock, workspace Logs page and Global Logs share bounded, virtualized viewing with service tabs, split panes, execution history, combined filters, Go regex search, pause, local clearing and export. Matching application IDs enable log correlation.
+
+Retain sanitized output in memory within configurable count and byte limits. Report drops, recover retained output by cursor and signal history gaps. Scope access to existing local records and discard history when they are removed. Keep managed commands independent of browser lifetime and keep execution behind protected HTTP actions. See [log management](docs/log-management.md).
+
+## Planned product, phases 5–12
 
 - One owned Go process can serve HTTP, gRPC and WebSocket together. Each endpoint can later have its own connection settings and health check strategy.
 - Model gRPC clients, RabbitMQ publishers, Redis clients, PostgreSQL clients and WebSocket clients as connection configurations on relationships. Only a standalone executable merits its own managed service. Servers can run independently.
 - A relationship specifies source service, target service, target endpoint, protocol, required or optional status, startup condition, connection configuration, environment variable mapping and readiness timeout. Separate communication from startup gates. Recursively resolve and share dependencies, reject cycles among blocking edges, start independent branches concurrently and wait for required conditions. Optional failures may degrade health or produce warnings while allowing startup.
-- Stream status and stdout/stderr over WebSocket to centralized logs. Keep runtime and health independent. See [architecture](docs/architecture.md) for the probe matrix.
+- Keep runtime and health independent. See [architecture](docs/architecture.md) for the probe matrix.
 - Manage PostgreSQL, MySQL, MongoDB, Redis, Valkey, RabbitMQ, Kafka, MinIO, Nginx and custom infrastructure via native processes, Docker Engine containers, Docker Compose services or externally managed dependencies.
 - In external mode observe availability and readiness of configured endpoints launched from GoLand, VS Code, IntelliJ or a terminal. Show ownership and resume waiting dependents when ready. Never terminate external processes. In debug mode launch Go through Delve for IDE attachment.
 - Manage environment variables and development profiles, import and export portable YAML, visualize relationships with React Flow, inspect CPU, memory, uptime, ports, process and Git information. Mix local, remote and HTTP mock services.

@@ -1,0 +1,47 @@
+# Local event protocol v1
+
+Use the same origin as StackPilot and upgrade `GET /api/v1/events`. The loopback server and Vite proxy validate Host. The server requires one allowed browser Origin (its own HTTP origin or localhost or 127.0.0.1 on port 5173). The WebSocket handler rejects query strings. Native clients can supply the normal Authorization bearer header. Browser clients offer the public subprotocol and a second value carrying the local token.
+
+```ts
+const socket = new WebSocket("/api/v1/events", [
+  "stackpilot.v1",
+  "bearer." + sessionStorage.getItem("stackpilot-token"),
+])
+```
+
+Only the public protocol is echoed. Keep request headers, browser traces and the token private. Authentication happens before upgrade. Managed WebSocket endpoints, gRPC endpoints and message brokers have no role here.
+
+## Scope
+
+Expect a single `connection.ready` envelope. New connections receive no publications until subscribed. Send one UTF-8 text object per message, up to 16 KiB. For example, use actual persisted IDs in place of placeholders.
+
+```json
+{"type":"subscribe","request_id":"1","workspace_id":"WORKSPACE","service_ids":["FIRST","SECOND"],"events":["service.log","service.status.changed"]}
+```
+
+- Supply one workspace or explicit `"global":true`. Omit service_ids for all services in scope. Supply one to 128 distinct IDs for a subset. The backend checks the workspace and each service against SQLite.
+- Each valid subscribe atomically replaces the visible scope from the client's perspective at the `subscribed` acknowledgement. Discard data during switching and ignore acknowledgements for superseded request IDs. Fetch retained history after acknowledgement. Send `{"type":"unsubscribe","request_id":"2"}` to go idle. The response is `unsubscribed`.
+- Use a string request_id up to 128 bytes. The acknowledgement includes it in data. Invalid JSON, unknown fields, unsupported actions, missing records and invalid event names produce an `error` envelope with data.code, data.message and request_id when available. Invalid requests leave the existing scope intact. Oversized or binary input and sustained command flooding may close the connection.
+- Omit events for all publication types. Allowed names are `service.log`, `service.configuration.changed`, `service.status.changed`, `operation.started`, `operation.progress`, `operation.completed`, `operation.failed` and `logs.dropped`. Log subscriptions include loss notifications. Lifecycle actions always use authenticated HTTP.
+
+## Delivery
+
+Frames contain a single control object or an ordered array of up to 64 publications. The common envelope has the following fields.
+
+| Field | Meaning |
+| --- | --- |
+| version, instance_id | Integer 1 and random backend lifetime identity |
+| sequence | Monotonically increasing publication position across all workspaces and event kinds in this instance |
+| timestamp | UTC RFC 3339 ingestion time |
+| type, data | Event name and payload |
+| workspace_id, service_id, execution_id | Stable IDs when applicable. A launch attempt has its own execution identity. |
+
+Control frames report the current sequence watermark and can repeat it. Only deduplicate publications. Sparse sequence numbers are expected for filtered clients. Order by backend sequence, never by application clocks.
+
+- Status data carries the process snapshot and previous_state. Status revision is monotonic within a backend lifetime. Use the runtime API for full diagnostics and restart requirements.
+- Operations carry operation_id, action at admission, state during progress and result on completion. Individual process transitions include launch failures and independent exits.
+- Log data carries stream, level, message and service_name. Optional fields include original, structured, source_timestamp, request_id, trace_id, correlation_id, dropped and truncated. For structured entries decode original or, when absent, message as JSON to inspect all sanitized fields.
+- `logs.dropped` reports count and reason. Read history on slow_consumer. Ingestion loss is irreversible. `resync.required` asks the client to refresh authoritative state and history.
+- Protocol pings run every 15 seconds. Read continuously so the library can process pongs. The server gives a pong and each data write five seconds. Successful pings also produce a heartbeat control envelope for browser applications.
+
+See [recovery](realtime-events.md) and [log retrieval](log-management.md).

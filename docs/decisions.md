@@ -23,6 +23,14 @@
 - Use independent synchronous operations and bounded workers. A stopped restart starts once. Disabled services stay stoppable. A worker can run without endpoints. Browser cancellation has no authority over an accepted process.
 - Poll one workspace at a time and fetch diagnostic tails only for the open drawer. Retain 16 KiB per stream, with best-effort redaction and plain-text rendering. Streaming, dependency ordering and probes remain future work.
 
+## Phase 4
+
+- Use coder/websocket for loopback upgrades with explicit Host, Origin and token checks. Authenticate browser handshakes through a non-negotiated protocol offer. Keep execution and trust changes on existing HTTP routes.
+- Use a total publication sequence per random backend instance and separate runtime revisions. Join old monitors before replacement. Subscription acknowledgement plus HTTP replay handles the history handoff and reconnect.
+- Favor pipe drainage over guaranteed live delivery. Bound each producer, subscriber and viewer. Reserve capacity for transitions. Signal overflows explicitly. Keep a shared dual-index FIFO in memory and store one sanitized representation of structured fields. This trades permanent history for bounded local storage without per-line database writes.
+- Use Go regular expressions and server match offsets. Use TanStack Virtual for measured rows. Reuse existing React styling and controls. A global view requires explicit navigation. Only a disconnected workspace polls for runtime.
+- Keep request correlation grounded in application fields. Future dependency and readiness events can use the hub without coupling process ownership to browser presence.
+
 ## Constraints for later phases
 
 - Phases 3–5 separate runtime from health. Endpoint-specific and process-specific probes allow readiness to differ from process existence. A required startup condition gates its dependent. Optional failures warn or degrade. Sorting only blocking edges prevents false cycles from two-way communication.

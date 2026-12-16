@@ -8,6 +8,7 @@ import {
 } from "react-router-dom";
 import {
   PanelLeft,
+  ScrollText,
   Plus,
   Search,
   X,
@@ -79,6 +80,10 @@ export function AppSidebar({ prefs }: { prefs: Preferences }) {
           <LayoutGrid />
           <span>Workspaces</span>
         </NavLink>
+        <NavLink to="/logs" title="Global Logs" aria-label="Global Logs">
+          <ScrollText />
+          <span>Global Logs</span>
+        </NavLink>
         {section("Pinned", pinned)}
         {section("Recent", recent)}
       </nav>
@@ -114,7 +119,12 @@ function Breadcrumbs({ name }: { name?: string }) {
   const { pathname } = useLocation();
   return (
     <nav className="crumbs" aria-label="Breadcrumb">
-      {pathname === "/settings" ? (
+      {pathname === "/logs" ? (
+        <>
+          <ScrollText />
+          Global Logs
+        </>
+      ) : pathname === "/settings" ? (
         <>
           <Settings />
           Settings

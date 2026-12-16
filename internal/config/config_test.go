@@ -79,3 +79,17 @@ func TestRuntimeConfigAndToken(t *testing.T) {
 		t.Fatal("negative parallelism")
 	}
 }
+
+func TestLogLimits(t *testing.T) {
+	t.Setenv("STACKPILOT_LOG_ENTRIES", "30")
+	t.Setenv("STACKPILOT_LOG_SERVICE_MIB", "2")
+	t.Setenv("STACKPILOT_LOG_GLOBAL_MIB", "12")
+	cfg, err := Load()
+	if err != nil || cfg.Logs.Count != 30 || cfg.Logs.ServiceBytes != 2<<20 || cfg.Logs.GlobalBytes != 12<<20 {
+		t.Fatal(cfg.Logs, err)
+	}
+	t.Setenv("STACKPILOT_LOG_ENTRIES", "0")
+	if _, err = Load(); err == nil {
+		t.Fatal("zero retention")
+	}
+}
