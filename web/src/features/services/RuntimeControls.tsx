@@ -1,3 +1,6 @@
+import { useState, useEffect } from "react";
+import { listen } from "../realtime/client";
+import type { RecordData } from "../logs/feed";
 import { Play, Square, RotateCw, Copy, X } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import { Modal, useCopy } from "./common";
@@ -225,7 +228,9 @@ export function Review({ controls: c }: { controls: Controls }) {
   );
 }
 export function RuntimeDetails({ item, controls }: Props) {
-  const r = controls.byId.get(item.id);
+  const snapshot = controls.byId.get(item.id);
+  const diagnostics = useDiagnostics(snapshot);
+  const r = snapshot && { ...snapshot, ...diagnostics };
   const copy = useCopy();
   return (
     <>
@@ -311,4 +316,38 @@ export function RuntimeDetails({ item, controls }: Props) {
       )}
     </>
   );
+}
+
+// The drawer starts with HTTP diagnostics, then follows this execution
+// only. Limit updates to the drawer even when the underlying stream is hot.
+function useDiagnostics(snapshot?: Runtime) {
+  const { execution_id, stdout, stderr } = snapshot ?? {};
+  const [tail, set] = useState({ stdout, stderr });
+  useEffect(() => {
+    const buffer = { stdout, stderr };
+    set({ ...buffer });
+    if (!execution_id) return;
+    let scheduled: number | undefined;
+    const off = listen((event) => {
+      if (event.type !== "service.log" || event.execution_id !== execution_id)
+        return;
+      const r = event.data as RecordData;
+      const key = r.stream;
+      if (key !== "stdout" && key !== "stderr") return;
+      buffer[key] = (
+        (buffer[key] ?? "") +
+        (r.original ?? r.message) +
+        "\n"
+      ).slice(-16384);
+      scheduled ??= window.setTimeout(() => {
+        scheduled = undefined;
+        set({ ...buffer });
+      }, 250);
+    });
+    return () => {
+      off();
+      clearTimeout(scheduled);
+    };
+  }, [execution_id, stdout, stderr]);
+  return tail;
 }

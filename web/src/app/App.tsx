@@ -1,5 +1,11 @@
 import { lazy, Suspense, useEffect, useState } from "react";
-import { Navigate, Route, Routes, useMatch } from "react-router-dom";
+import {
+  Navigate,
+  Route,
+  Routes,
+  useMatch,
+  useSearchParams,
+} from "react-router-dom";
 import { X } from "lucide-react";
 import { AppHeader, AppSidebar } from "../components/layout/shell";
 import { usePreferences } from "../hooks/preferences";
@@ -13,14 +19,18 @@ import { Workspaces } from "../pages/Workspaces";
 import { Settings } from "../pages/Settings";
 import { Detail } from "../pages/Detail";
 
+import { useRealtime } from "../features/realtime/client";
+const LogsPage = lazy(() => import("../features/logs/LogsPage"));
 const WorkspaceDialog = lazy(() => import("../features/workspaces/dialog"));
 
 export function App() {
   const prefs = usePreferences();
   const [dialog, show] = useState<DialogState>();
   const [message, notify] = useState("");
-  const id = useMatch("/workspaces/:id")?.params.id || "";
+  const id = useMatch("/workspaces/:id/*")?.params.id || "";
   const { data } = useWorkspace(id);
+  const [params] = useSearchParams();
+  useRealtime(useMatch("/logs") ? params.get("workspace") || "*" : id);
   useEffect(() => {
     if (!message) return;
     const timer = setTimeout(() => notify(""), 3500);
@@ -33,18 +43,28 @@ export function App() {
         <div className="min-w-0">
           <AppHeader name={data?.name} />
           <main>
-            <Routes>
-              <Route
-                path="/workspaces"
-                element={<Workspaces prefs={prefs} />}
-              />
-              <Route
-                path="/workspaces/:workspaceId"
-                element={<Detail key={id} />}
-              />
-              <Route path="/settings" element={<Settings prefs={prefs} />} />
-              <Route path="*" element={<Navigate to="/workspaces" replace />} />
-            </Routes>
+            <Suspense fallback={<p role="status">Loading…</p>}>
+              <Routes>
+                <Route
+                  path="/workspaces"
+                  element={<Workspaces prefs={prefs} />}
+                />
+                <Route
+                  path="/workspaces/:workspaceId"
+                  element={<Detail key={id} />}
+                />
+                <Route
+                  path="/workspaces/:id/logs"
+                  element={<LogsPage key={id} workspace={id} />}
+                />
+                <Route path="/logs" element={<LogsPage workspace="" />} />
+                <Route path="/settings" element={<Settings prefs={prefs} />} />
+                <Route
+                  path="*"
+                  element={<Navigate to="/workspaces" replace />}
+                />
+              </Routes>
+            </Suspense>
           </main>
         </div>
       </div>

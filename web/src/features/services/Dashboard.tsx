@@ -1,3 +1,6 @@
+import { createPortal } from "react-dom";
+import "../logs/logs.css";
+import { RefreshCw, SquareTerminal } from "lucide-react";
 import { runtime, useRuntime, label, uptime } from "./runtime";
 import {
   Buttons,
@@ -44,6 +47,7 @@ import {
   type Config,
 } from "./model";
 import "./services.css";
+const Panel = lazy(() => import("../logs/Panel"));
 const Wizard = lazy(() => import("./Wizard"));
 const columns = {
   name: "Service",
@@ -67,15 +71,24 @@ const infra = [
   "infrastructure",
 ];
 export function Dashboard({
+  dock,
   workspace,
   adding,
   setAdding,
 }: {
+  dock?: HTMLDivElement | null;
   workspace: Workspace;
   adding: boolean;
   setAdding: (open: boolean) => void;
 }) {
   const id = workspace.id;
+  const [panel, showPanel] = useState(true);
+  const [logRequest, openLogs] = useState<{ id: string }>();
+  function logs(service: string) {
+    showPanel(true);
+    openLogs({ id: service });
+    close();
+  }
   const { notify } = useActions();
   const client = useQueryClient();
   const {
@@ -129,6 +142,10 @@ export function Dashboard({
   });
   const run: Run = async (action, item) => {
     if (mutate.isPending) return;
+    if (action === "logs") {
+      logs(item.id);
+      return;
+    }
     mutate.reset();
     if (action === "view" || action === "edit" || action === "remove") {
       setActive({ action, item });
@@ -256,7 +273,39 @@ export function Dashboard({
               {counts[i]} {label}
             </small>
           ))}
+        <div className="sp-row ml-auto">
+          <Button
+            size="icon"
+            variant="ghost"
+            title="Refresh runtime"
+            aria-label="Refresh runtime"
+            onClick={() => controls.refresh()}
+          >
+            <RefreshCw />
+          </Button>
+          {dock && !!items.length && (
+            <Button size="sm" variant="outline" onClick={() => logs("")}>
+              <SquareTerminal /> View Logs
+            </Button>
+          )}
+        </div>
       </div>
+      {dock &&
+        panel &&
+        !!items.length &&
+        createPortal(
+          <Suspense fallback={<div role="status">Loading logs…</div>}>
+            <Panel
+              workspace={id}
+              items={items}
+              names={new Map([[id, workspace.name]])}
+              global={false}
+              close={() => showPanel(false)}
+              request={logRequest}
+            />
+          </Suspense>,
+          dock,
+        )}
       {isPending ? (
         <p role="status">Loading services…</p>
       ) : isError ? (

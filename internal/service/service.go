@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 
+	"stackpilot/internal/events"
 	"stackpilot/internal/filesystem"
 	"stackpilot/internal/process"
 )
@@ -88,6 +89,7 @@ func (m *Manager) persist(ctx context.Context, tx *sql.Tx, s Service, create boo
 	if err := tx.Commit(); err != nil {
 		return Service{}, err
 	}
+	m.changed(s)
 	m.inspect(&s)
 	return s, nil
 }
@@ -162,6 +164,12 @@ func (m *Manager) Delete(ctx context.Context, id string) error {
 	if err = m.runtime.CheckIdle(id, ""); err != nil {
 		return err
 	}
+	var workspace string
+	if err := tx.QueryRowContext(ctx, "SELECT workspace_id FROM services WHERE id=?", id).Scan(&workspace); errors.Is(err, sql.ErrNoRows) {
+		return ErrMissing
+	} else if err != nil {
+		return err
+	}
 	result, err := tx.ExecContext(ctx, "DELETE FROM services WHERE id=?", id)
 	if err != nil {
 		return err
@@ -175,6 +183,11 @@ func (m *Manager) Delete(ctx context.Context, id string) error {
 	}
 	if err = tx.Commit(); err == nil {
 		m.runtime.Forget(id, "")
+		m.changed(Service{ID: id, WorkspaceID: workspace})
 	}
 	return err
+}
+
+func (m *Manager) changed(s Service) {
+	m.Logs().Hub.Publish(events.Identity{Workspace: s.WorkspaceID, Service: s.ID}, "service.configuration.changed", nil, 0)
 }

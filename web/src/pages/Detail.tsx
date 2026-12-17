@@ -30,6 +30,7 @@ export function Detail() {
   const { show, notify } = useActions();
   const [adding, setAdding] = useState(false);
   const [settings, setSettings] = useState(false);
+  const [dock, setDock] = useState<HTMLDivElement | null>(null);
   const opened = useRef("");
   const { mutate: open } = useWorkspaceMutation(api.open);
   useEffect(() => {
@@ -51,89 +52,98 @@ export function Detail() {
   if (!item) return <EmptyState error="Backend unavailable" retry={refetch} />;
   const edit = () => show({ kind: "edit", workspace: item });
   return (
-    <>
-      <div className="page-head detail-head">
-        <WorkspaceIcon item={item} />
-        <div className="min-w-0 grow">
-          <h1 title={item.name} className="truncate">
-            {item.name}
-          </h1>
-          <p>{item.description || "No description"}</p>
-        </div>
-        <div className="tools">
-          <Button variant="outline" onClick={edit}>
-            <Pencil />
-            Edit Workspace
-          </Button>
-          <Button
-            onClick={() => {
-              setSettings(false);
-              setAdding(true);
-            }}
-          >
-            <Plus />
-            Add Service
-          </Button>
-          <WorkspaceActions item={item} detail />
-        </div>
-      </div>
-      <div className="tabs">
-        <button aria-pressed={!settings} onClick={() => setSettings(false)}>
-          Overview
-        </button>
-        <button aria-pressed={settings} onClick={() => setSettings(true)}>
-          Settings
-        </button>
-      </div>
-      {settings ? (
-        <>
-          <h2>Workspace Settings</h2>
-          <div className="panel">
-            <div>
-              <span>Edit name, directory and appearance</span>
-              <Button variant="outline" onClick={edit}>
-                Edit Workspace
-              </Button>
-            </div>
-            <div>
-              <span>Remove this workspace from StackPilot</span>
-              <Button
-                variant="destructive"
-                onClick={() => show({ kind: "delete", workspace: item })}
-              >
-                <Trash2 />
-                Delete Workspace
-              </Button>
-            </div>
+    <div className="workspace-layout">
+      <div className="workspace-scroll">
+        <div className="page-head detail-head">
+          <WorkspaceIcon item={item} />
+          <div className="min-w-0 grow">
+            <h1 title={item.name} className="truncate">
+              {item.name}
+            </h1>
+            <p>{item.description || "No description"}</p>
           </div>
-        </>
-      ) : (
-        <>
-          <dl>
-            {[
-              [
-                Folder,
-                "Root directory",
-                item.root_directory || "No directory selected",
-              ],
-              [CalendarDays, "Created", date(item.created_at)],
-              [Clock3, "Last opened", date(item.last_opened_at)],
-              [Pin, "Pinned", item.is_pinned ? "Yes" : "No"],
-            ].map(([Icon, label, value]) => (
-              <div key={String(label)}>
-                <dt>
-                  <Icon />
-                  {String(label)}
-                </dt>
-                <dd className="truncate" title={String(value)}>
-                  {String(value)}
-                </dd>
+          <div className="tools">
+            <Button variant="outline" onClick={edit}>
+              <Pencil />
+              Edit Workspace
+            </Button>
+            <Button
+              onClick={() => {
+                setSettings(false);
+                setAdding(true);
+              }}
+            >
+              <Plus />
+              Add Service
+            </Button>
+            <WorkspaceActions item={item} detail />
+          </div>
+        </div>
+        <div className="tabs">
+          <button aria-pressed={!settings} onClick={() => setSettings(false)}>
+            Overview
+          </button>
+          <button aria-pressed={settings} onClick={() => setSettings(true)}>
+            Settings
+          </button>
+          <Link to={"/workspaces/" + id + "/logs"}>Logs</Link>
+        </div>
+        {settings ? (
+          <>
+            <h2>Workspace Settings</h2>
+            <div className="panel">
+              <div>
+                <span>Edit name, directory and appearance</span>
+                <Button variant="outline" onClick={edit}>
+                  Edit Workspace
+                </Button>
               </div>
-            ))}
-          </dl>
-          <Dashboard workspace={item} adding={adding} setAdding={setAdding} />
-        </>
-      )}
-    </>
+              <div>
+                <span>Remove this workspace from StackPilot</span>
+                <Button
+                  variant="destructive"
+                  onClick={() => show({ kind: "delete", workspace: item })}
+                >
+                  <Trash2 />
+                  Delete Workspace
+                </Button>
+              </div>
+            </div>
+          </>
+        ) : (
+          <>
+            <dl>
+              {[
+                [
+                  Folder,
+                  "Root directory",
+                  item.root_directory || "No directory selected",
+                ],
+                [CalendarDays, "Created", date(item.created_at)],
+                [Clock3, "Last opened", date(item.last_opened_at)],
+                [Pin, "Pinned", item.is_pinned ? "Yes" : "No"],
+              ].map(([Icon, label, value]) => (
+                <div key={String(label)}>
+                  <dt>
+                    <Icon />
+                    {String(label)}
+                  </dt>
+                  <dd className="truncate" title={String(value)}>
+                    {String(value)}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+            <Dashboard
+              dock={dock}
+              workspace={item}
+              adding={adding}
+              setAdding={setAdding}
+            />
+          </>
+        )}
+      </div>
+      <div ref={setDock} className="log-dock" />
+    </div>
   );
 }

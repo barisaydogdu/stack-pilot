@@ -3,6 +3,7 @@ import type { Controls } from "./runtime";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import {
   Ellipsis,
+  SquareTerminal,
   PanelRightOpen,
   Pencil,
   Copy,
@@ -31,7 +32,8 @@ import {
 } from "./model";
 import type { Column } from "./Dashboard";
 
-export type Action = "view" | "edit" | "remove" | "duplicate" | "toggle";
+export type Action =
+  "logs" | "view" | "edit" | "remove" | "duplicate" | "toggle";
 export type Run = (action: Action, item: Service) => void;
 export const status = (s: Service) =>
   s.directory_missing
@@ -131,6 +133,10 @@ export function Actions({ item, run }: { item: Service; run: Run }) {
             <PanelRightOpen />
             View Details
           </Menu.Item>
+          <Menu.Item onSelect={() => run("logs", item)}>
+            <SquareTerminal />
+            View Logs
+          </Menu.Item>
           <Menu.Item onSelect={() => run("edit", item)}>
             <Pencil />
             Edit
@@ -198,6 +204,10 @@ export function Drawer({
           </p>
         ))}
         <RuntimeDetails item={s} controls={controls} />
+        <Button variant="outline" onClick={() => run("logs", s)}>
+          <SquareTerminal />
+          View Logs
+        </Button>
         <h3>Overview</h3>
         <div className="review">
           {[

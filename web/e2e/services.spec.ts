@@ -409,7 +409,7 @@ func main(){
   await page.goto(url);
   await expect(page.getByText("2 Running")).toBeVisible();
   await button("Stop All").click();
-  await expect(page.getByText("2 Stopped")).toBeVisible();
+  await expect(page.getByText("2 Stopped", { exact: true })).toBeVisible();
   for (const pid of pids) gone(pid);
   for (const port of [goPort, nodePort]) expect(await response(port)).toBe(0);
   await button("Start All").click();

@@ -11,7 +11,7 @@ import (
 
 func (s Service) launchConfig() process.Config {
 	return process.Config{
-		ID: s.ID, Workspace: s.WorkspaceID, Mode: s.Mode, Directory: s.Directory,
+		ID: s.ID, Name: s.Name, Workspace: s.WorkspaceID, Mode: s.Mode, Directory: s.Directory,
 		Executable: s.Executable, Arguments: s.Arguments, Enabled: s.Enabled, Trusted: s.Trusted,
 	}
 }
@@ -136,6 +136,7 @@ func (m *Manager) bulk(ctx context.Context, workspace, action string, ids []stri
 	wg.Wait()
 	return results, nil
 }
+
 func conflict(err error) bool {
 	return errors.Is(err, process.ErrActive) || errors.Is(err, process.ErrDisabled) || errors.Is(err, process.ErrExternal) || errors.Is(err, process.ErrTrust) || errors.Is(err, process.ErrCleanup)
 }

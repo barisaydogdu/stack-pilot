@@ -1,0 +1,500 @@
+main:has(> .workspace-layout),
+main:has(> .logs-page) {
+  padding: 0;
+}
+.workspace-layout,
+.logs-page {
+  display: flex;
+  flex-direction: column;
+  height: calc(100dvh - 60px);
+}
+.workspace-scroll {
+  flex: 1;
+  overflow: auto;
+  padding: 25px 30px;
+}
+.workspace-layout .tabs a {
+  color: var(--secondary);
+  font-size: 13px;
+  padding-bottom: 3px;
+}
+.workspace-layout .tabs a:hover {
+  color: var(--active);
+}
+.workspace-layout:has(.log-panel:not(.folded)) .workspace-scroll {
+  padding: 15px 24px;
+}
+.workspace-layout:has(.log-panel)
+  :is(.page-head, .tabs, dl, .service-title, .runtime-bar, .service-toolbar) {
+  margin-bottom: 10px;
+}
+.workspace-layout:has(.log-panel) dl {
+  padding: 9px 14px;
+}
+.workspace-layout:has(.log-panel) dt {
+  margin-bottom: 2px;
+}
+.workspace-layout:has(.log-panel) .runtime-bar {
+  padding: 5px 12px;
+}
+.workspace-layout:has(.log-panel) .tabs button {
+  padding: 6px 0 8px;
+}
+.workspace-layout:has(.log-panel) .detail-head p {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.log-dock {
+  flex: none;
+}
+.log-panel,
+.log-view {
+  display: flex;
+  flex-direction: column;
+  background: var(--sidebar);
+  min-width: 0;
+  min-height: 0;
+  font-size: 12px;
+  color: var(--secondary);
+  position: relative;
+}
+.log-dock .log-panel {
+  max-height: 64dvh;
+  min-height: 185px;
+}
+.log-panel button,
+.log-head a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border-radius: 5px;
+  min-height: 26px;
+  padding: 0 6px;
+  flex: none;
+  white-space: nowrap;
+}
+.log-panel button:hover,
+.log-head a:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.log-panel button[aria-pressed="true"],
+.log-tabs > .active {
+  background: var(--selection);
+  color: var(--active);
+}
+.log-panel svg.lucide[width="24"] {
+  width: 15px;
+  height: 15px;
+}
+.log-head,
+.log-tabs,
+.log-tabs > div,
+.log-tools,
+.log-search,
+.log-foot,
+.log-chips {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.log-head {
+  background: var(--surface);
+  padding: 0 12px;
+  min-height: 35px;
+  border-bottom: 1px solid var(--border);
+}
+.log-head strong {
+  color: var(--text);
+  margin: 0 14px 0 4px;
+  font-weight: 550;
+}
+.log-tabs {
+  flex: 1;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.log-tabs > div {
+  gap: 0;
+  border-radius: 5px;
+  padding-right: 2px;
+}
+.log-tabs > div button:first-child {
+  max-width: 220px;
+  overflow: hidden;
+  justify-content: start;
+}
+.log-tabs > div button:not(:first-child) {
+  padding: 0 4px;
+}
+.log-tabs i,
+.log-foot span:first-child:before,
+.log-name i {
+  content: "";
+  display: inline-block;
+  height: 6px;
+  width: 6px;
+  background: var(--active);
+  border-radius: 50%;
+  margin-right: 6px;
+}
+.log-resize,
+.log-divider {
+  flex: none;
+  touch-action: none;
+  cursor: ns-resize;
+  background: var(--border);
+  height: 5px;
+  position: relative;
+}
+.log-resize::after {
+  content: "";
+  position: absolute;
+  left: 48%;
+  width: 4%;
+  height: 3px;
+  top: 1px;
+  border-radius: 8px;
+  background: var(--muted);
+}
+.log-divider {
+  height: 100%;
+  cursor: ew-resize;
+}
+.log-resize:hover,
+.log-divider:hover,
+.log-resize:focus-visible,
+.log-divider:focus-visible {
+  background: var(--accent);
+}
+.log-panel.maximized {
+  position: fixed;
+  inset: 0;
+  height: 100dvh;
+  max-height: 100dvh;
+  z-index: 8;
+}
+.log-panel.folded {
+  min-height: 0;
+  height: 36px;
+  border-top: 1px solid var(--border);
+}
+.folded .log-panes {
+  display: none;
+}
+.log-panes {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+.log-tools,
+.log-foot,
+.log-chips {
+  padding: 5px 12px;
+  flex: none;
+  overflow: auto;
+  scrollbar-width: thin;
+  white-space: nowrap;
+}
+.log-tools {
+  border-bottom: 1px solid var(--border);
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.log-view {
+  container-type: inline-size;
+}
+.log-tools > button:first-child,
+.log-tools select,
+.log-search,
+.logs-page select {
+  height: 27px;
+  min-width: 0;
+  padding: 0 7px;
+  border-radius: 6px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--text);
+  font-size: 12px;
+  max-width: 180px;
+}
+.log-search {
+  flex: 1 1 180px;
+  min-width: 125px;
+  max-width: none;
+  padding-right: 2px;
+}
+.log-search:focus-within {
+  border-color: var(--active);
+}
+.log-search input {
+  flex: 1;
+  min-width: 0;
+  outline: none;
+}
+.log-search button {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 0 4px;
+  min-height: 21px;
+}
+.log-foot {
+  padding-block: 3px;
+  gap: 13px;
+  min-height: 26px;
+  border-top: 1px solid var(--border);
+  font-size: 11px;
+  background: var(--surface);
+}
+.log-foot .live:first-child:before {
+  background: var(--success);
+}
+.log-foot strong,
+.log-line.warn b,
+.log-content strong {
+  color: light-dark(#93530b, #ffc372);
+}
+.log-foot button,
+.log-chips button {
+  color: var(--active);
+  min-height: 18px;
+}
+.log-chips button {
+  background: var(--selection);
+  padding: 2px 6px;
+}
+.log-menu {
+  max-height: min(370px, var(--radix-dropdown-menu-content-available-height));
+  overflow: auto;
+  max-width: 350px;
+  overflow-wrap: anywhere;
+  z-index: 15;
+}
+.log-menu > div:not([role]) {
+  font-size: 11px;
+  padding: 5px;
+  color: var(--secondary);
+}
+.log-scroll,
+.log-empty {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overflow-anchor: none;
+  background: var(--bg);
+  scrollbar-width: thin;
+}
+.log-empty {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  color: var(--muted);
+}
+.log-empty.red {
+  color: var(--error);
+}
+.log-item {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: max-content;
+  min-width: 100%;
+}
+.wrap .log-item {
+  width: 100%;
+}
+.log-line {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 1px 10px 1px 5px;
+  font-size: 12px;
+  line-height: 20px;
+  color: var(--text);
+  letter-spacing: -0.015em;
+}
+.log-line:hover,
+.log-item.focused {
+  background: var(--hover);
+}
+.log-line.system {
+  box-shadow: inset 2px 0 var(--active);
+  background: color-mix(in srgb, var(--selection) 36%, transparent);
+  color: var(--secondary);
+}
+.log-line time,
+.log-stream,
+.log-line > b,
+.log-line > button {
+  flex: none;
+  color: var(--muted);
+}
+.log-line > button {
+  padding: 0;
+  align-self: flex-start;
+  width: 16px;
+  min-height: 20px;
+}
+.log-line > b {
+  width: 7ch;
+  text-transform: uppercase;
+  font-weight: 550;
+  font-size: 11px;
+}
+.log-line.info b {
+  color: light-dark(#00727c, #77cdd8);
+}
+.log-line.debug b {
+  color: light-dark(#275b9b, #89b9fb);
+}
+.log-line:is(.error, .fatal) :is(b, .log-content) {
+  color: var(--error);
+}
+.log-line.fatal {
+  background: color-mix(in srgb, var(--error) 10%, transparent);
+}
+.log-name {
+  width: 15ch;
+  flex: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--secondary);
+}
+.log-stream {
+  width: 6ch;
+}
+.log-content {
+  white-space: pre;
+  cursor: text;
+  user-select: text;
+  tab-size: 4;
+}
+.log-content button {
+  color: var(--active);
+  background: var(--selection);
+  margin-left: 10px;
+  font: inherit;
+  line-height: 16px;
+  min-height: 17px;
+  max-width: 220px;
+  overflow: hidden;
+  justify-content: start;
+  vertical-align: middle;
+}
+.log-content mark {
+  background: #ffd575;
+  color: #201c16;
+  border-radius: 2px;
+}
+.wrap .log-content {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.log-panel .log-jump {
+  position: absolute;
+  right: 16px;
+  bottom: 32px;
+  background: var(--accent);
+  color: white;
+  box-shadow: 0 4px 12px #0002;
+}
+.logs-page {
+  padding: 20px 24px;
+  gap: 16px;
+}
+.logs-page > .sp-row {
+  gap: 12px;
+}
+.logs-page h1 {
+  font-size: 20px;
+}
+.logs-page select {
+  max-width: 250px;
+}
+.logs-page > .log-panel {
+  flex: 1;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  overflow: hidden;
+}
+.log-filters label {
+  display: grid;
+  gap: 5px;
+}
+.log-filters :is(input, select) {
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--line);
+  padding: 6px;
+  border-radius: 6px;
+}
+.log-filters footer button,
+.log-inspector .sp-body button {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 6px 12px;
+}
+.log-inspector summary {
+  cursor: pointer;
+}
+.log-inspector pre {
+  max-height: 320px;
+  overflow: auto;
+}
+@container (width < 820px) {
+  .log-tools {
+    padding: 4px;
+    gap: 3px;
+  }
+  .log-tools > button:first-child {
+    max-width: 110px;
+  }
+  .log-tools > button {
+    padding-inline: 5px;
+  }
+  .log-name {
+    width: 10ch;
+  }
+  .log-line {
+    gap: 6px;
+  }
+}
+@media (max-height: 820px) {
+  .workspace-layout:has(.log-panel) .workspace-scroll {
+    padding-top: 10px;
+  }
+  .workspace-layout:has(.log-panel)
+    :is(.page-head, .tabs, dl, .service-title, .runtime-bar, .service-toolbar) {
+    margin-bottom: 7px;
+  }
+}
+@media (max-height: 820px) and (min-width: 1100px) {
+  .workspace-layout:has(.log-panel:not(.folded)) dl {
+    display: flex;
+    gap: 14px;
+    flex-wrap: nowrap;
+    padding: 6px 10px;
+  }
+  .workspace-layout:has(.log-panel:not(.folded)) dl > div {
+    display: flex;
+    gap: 7px;
+    align-items: center;
+  }
+  .workspace-layout:has(.log-panel:not(.folded)) dl > div:first-child {
+    flex: 1;
+  }
+  .workspace-layout:has(.log-panel) dt {
+    white-space: nowrap;
+    flex: none;
+    margin: 0;
+  }
+  .workspace-layout:has(.log-panel) .service-table td {
+    height: 43px;
+  }
+}

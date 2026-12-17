@@ -3,14 +3,17 @@ package process
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
+	"fmt"
 	"os/exec"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
+	"stackpilot/internal/events"
 	"stackpilot/internal/filesystem"
+	"stackpilot/internal/logstream"
 )
 
 var (
@@ -23,9 +26,9 @@ var (
 )
 
 type Config struct {
-	ID, Workspace, Mode, Directory, Executable string
-	Arguments                                  []string
-	Enabled, Trusted                           bool
+	ID, Name, Workspace, Mode, Directory, Executable string
+	Arguments                                        []string
+	Enabled, Trusted                                 bool
 }
 
 func (c Config) sameCommand(other Config) bool {
@@ -33,6 +36,9 @@ func (c Config) sameCommand(other Config) bool {
 }
 
 type Status struct {
+	Instance        string     `json:"instance_id"`
+	Revision        uint64     `json:"revision"`
+	Execution       string     `json:"execution_id,omitempty"`
 	ID              string     `json:"service_id"`
 	State           string     `json:"state"`
 	Ownership       string     `json:"ownership"`
@@ -52,6 +58,7 @@ type Status struct {
 }
 
 func ptr[T any](v T) *T { return &v }
+
 func clone[T any](v *T) *T {
 	if v == nil {
 		return nil
@@ -66,6 +73,7 @@ type run struct {
 }
 type entry struct {
 	config         Config
+	operation      string
 	status         Status
 	current        *run
 	stdout, stderr *stream
@@ -73,30 +81,36 @@ type entry struct {
 }
 
 type Manager struct {
-	redact  *strings.Replacer
-	roots   filesystem.Roots
-	timeout time.Duration
-	starts  chan struct{}
-	signals chan struct{}
-	reapMu  sync.Mutex // Only for nonblocking reaps after exit notification.
-	mu      sync.Mutex
-	entries map[string]*entry
-	closing bool
-	wg      sync.WaitGroup
+	Logs     *logstream.Store
+	roots    filesystem.Roots
+	timeout  time.Duration
+	starts   chan struct{}
+	signals  chan struct{}
+	reapMu   sync.Mutex // Only for nonblocking reaps after exit notification.
+	mu       sync.Mutex
+	entries  map[string]*entry
+	revision uint64
+	closing  bool
+	wg       sync.WaitGroup
 }
 
 func New(roots filesystem.Roots, timeout time.Duration, parallel int, secrets ...string) *Manager {
+	return NewWithLogs(roots, timeout, parallel, logstream.New(events.New(), logstream.Defaults, secrets...))
+}
+
+func NewWithLogs(roots filesystem.Roots, timeout time.Duration, parallel int, logs *logstream.Store) *Manager {
 	return &Manager{
-		roots: roots, timeout: timeout, redact: redactor(secrets),
+		roots: roots, timeout: timeout, Logs: logs,
 		starts:  make(chan struct{}, parallel),
 		signals: make(chan struct{}, parallel),
 		entries: map[string]*entry{},
 	}
 }
+
 func (m *Manager) Parallelism() int { return cap(m.starts) }
 
 func (m *Manager) Status(c Config, details bool) Status {
-	s := Status{ID: c.ID, State: "stopped", Ownership: "unknown"}
+	s := Status{Instance: m.Logs.Hub.Instance, ID: c.ID, State: "stopped", Ownership: "unknown"}
 	if c.Mode == "external" {
 		s.State = "unknown"
 		s.Ownership = "external"
@@ -109,6 +123,7 @@ func (m *Manager) Status(c Config, details bool) Status {
 		return s
 	}
 	s = e.status
+	s.Instance = m.Logs.Hub.Instance
 	out, errOut := e.stdout, e.stderr
 	s.RestartRequired = e.current != nil && !e.config.sameCommand(c)
 	m.mu.Unlock()
@@ -120,8 +135,8 @@ func (m *Manager) Status(c Config, details bool) Status {
 		s.Uptime = ptr(int64(time.Since(*s.StartedAt) / time.Second))
 	}
 	if details && out != nil {
-		s.Stdout = out.text(m.redact)
-		s.Stderr = errOut.text(m.redact)
+		s.Stdout = out.Text()
+		s.Stderr = errOut.Text()
 	}
 	return s
 }
@@ -140,6 +155,7 @@ func (m *Manager) CheckIdle(id, workspace string) error {
 }
 
 func (m *Manager) Forget(id, workspace string) {
+	m.Logs.Forget(id, workspace)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for key, e := range m.entries {
@@ -192,10 +208,10 @@ func eligible(c Config, action string) error {
 	return nil
 }
 
-func requestStop(e *entry, state string) {
+func (m *Manager) requestStop(e *entry, state string) {
 	if !e.status.Requested {
 		e.status.Requested = true
-		e.status.State = state
+		m.transition(e, state)
 		close(e.current.stop)
 	}
 }
@@ -204,7 +220,7 @@ type LaunchError struct{ error }
 
 // Do serializes just this ID. load reads the database after reservation and
 // again after a restart's cleanup. No request context owns the resulting run.
-func (m *Manager) Do(ctx context.Context, c Config, action string, load func(context.Context) (Config, error)) (string, error) {
+func (m *Manager) Do(ctx context.Context, c Config, action string, load func(context.Context) (Config, error)) (result string, failure error) {
 	if action != "start" && action != "stop" && action != "restart" {
 		return "", errors.New("Invalid lifecycle action")
 	}
@@ -212,12 +228,23 @@ func (m *Manager) Do(ctx context.Context, c Config, action string, load func(con
 	if err != nil {
 		return "", err
 	}
+	op := rand.Text()
+	m.mu.Lock()
+	e.operation = op
+	m.Logs.Hub.Publish(identity(e), "operation.started", map[string]string{"action": action, "operation_id": op}, 192)
+	m.mu.Unlock()
 	defer func() {
 		m.mu.Lock()
+		e.operation = ""
+		kind := "operation.completed"
+		if failure != nil {
+			kind = "operation.failed"
+		}
+		m.Logs.Hub.Publish(identity(e), kind, map[string]string{"action": action, "operation_id": op, "result": result}, 192)
 		close(e.busy)
 		e.busy = nil
 		if e.status.State == "restarting" && e.current == nil {
-			e.status.State = "stopped"
+			m.transition(e, "stopped")
 		}
 		m.mu.Unlock()
 		m.wg.Done()
@@ -245,7 +272,7 @@ func (m *Manager) Do(ctx context.Context, c Config, action string, load func(con
 		return "", err
 	}
 	if action == "restart" {
-		e.status.State = "restarting"
+		m.transition(e, "restarting")
 	}
 	if active != nil {
 		if action == "start" {
@@ -256,7 +283,7 @@ func (m *Manager) Do(ctx context.Context, c Config, action string, load func(con
 		if action == "restart" {
 			state = "restarting"
 		}
-		requestStop(e, state)
+		m.requestStop(e, state)
 	}
 	m.mu.Unlock()
 	if active != nil {
@@ -271,8 +298,8 @@ func (m *Manager) Do(ctx context.Context, c Config, action string, load func(con
 		case <-time.After(m.timeout + 2*time.Second):
 			m.mu.Lock()
 			if e.current == active {
-				e.status.State = "unknown"
 				e.status.Error = ptr(ErrCleanup.Error())
+				m.transition(e, "unknown")
 			}
 			m.mu.Unlock()
 			return "", ErrCleanup
@@ -315,15 +342,21 @@ func (m *Manager) start(ctx context.Context, e *entry, action string, load func(
 		m.mu.Unlock()
 		return "", ErrClosing
 	}
-	if action == "start" {
-		e.status.State = "starting"
-	}
+	e.config = c
+	e.status.Execution = rand.Text()
+	e.status.Requested = false
+	e.status.Error = nil
+	e.status.Forced = false
+	e.stdout, e.stderr = nil, nil
+	m.transition(e, "starting")
+	id := identity(e)
 	m.mu.Unlock()
-	r, err := launch(m.roots, c)
+	r, err := launch(m.roots, c, m.Logs, id)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err != nil {
-		e.status = Status{ID: c.ID, State: "failed", Ownership: "unknown", Error: ptr(err.Error())}
+		e.status = Status{ID: c.ID, Execution: id.Execution, State: "starting", Ownership: "unknown", Error: ptr(err.Error())}
+		m.transition(e, "failed")
 		e.stdout, e.stderr = nil, nil
 		return "", LaunchError{err}
 	}
@@ -332,13 +365,14 @@ func (m *Manager) start(ctx context.Context, e *entry, action string, load func(
 	e.current, e.config = r, c
 	e.stdout, e.stderr = r.stdout, r.stderr
 	e.status = Status{
-		ID: c.ID, State: "running", Ownership: "managed", PID: &pid, Group: &pid, StartedAt: ptr(time.Now().UTC()),
+		ID: c.ID, Execution: id.Execution, State: "starting", Ownership: "managed", PID: &pid, Group: &pid, StartedAt: ptr(time.Now().UTC()),
 		Code: e.status.Code, Signal: e.status.Signal, ExitedAt: e.status.ExitedAt,
 	}
+	m.transition(e, "running")
 	m.wg.Add(1)
 	go m.monitor(e, r)
 	if m.closing {
-		requestStop(e, "stopping")
+		m.requestStop(e, "stopping")
 		return "", ErrClosing
 	}
 	if action == "restart" {
@@ -353,7 +387,7 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 	m.closing = true
 	for _, e := range m.entries {
 		if e.current != nil {
-			requestStop(e, "stopping")
+			m.requestStop(e, "stopping")
 		}
 	}
 	m.mu.Unlock()
@@ -372,4 +406,63 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+func identity(e *entry) events.Identity {
+	return events.Identity{Workspace: e.config.Workspace, Service: e.config.ID, Execution: e.status.Execution}
+}
+
+// Called under the registry lock. Only publish immutable state and fixed
+// lifecycle descriptions. No network, subprocess or database calls here.
+func (m *Manager) transition(e *entry, state string) {
+	previous := e.status.State
+	if previous == state {
+		return
+	}
+	e.status.State = state
+	m.changed(e, previous)
+}
+
+func (m *Manager) changed(e *entry, previous string) {
+	m.revision++
+	e.status.Instance = m.Logs.Hub.Instance
+	e.status.Revision = m.revision
+	s := e.status
+	id := identity(e)
+	m.Logs.Hub.Publish(id, "service.status.changed", struct {
+		Status
+		Previous string `json:"previous_state"`
+	}{s, previous}, 1024)
+	if e.operation != "" {
+		m.Logs.Hub.Publish(id, "operation.progress", map[string]string{"operation_id": e.operation, "state": s.State}, 192)
+	}
+	message := "Process " + s.State
+	level := "info"
+	if s.State == "running" {
+		verb := "started"
+		if s.ExitedAt != nil {
+			verb = "restarted"
+		}
+		message = fmt.Sprintf("Process %s with PID %d", verb, *s.PID)
+	}
+	if s.State == "restarting" {
+		message = "Restart requested"
+	}
+	if s.ExitedAt != nil && s.PID == nil && s.Group == nil && s.Requested && previous == "restarting" {
+		message = "Previous process stopped"
+	}
+	if s.State == "failed" || s.State == "unknown" {
+		level = "error"
+	}
+	if s.State == "failed" || s.State == "exited" || s.State == "stopped" {
+		if s.Code != nil {
+			message += fmt.Sprintf(" with code %d", *s.Code)
+		}
+		if s.Signal != nil {
+			message += " on " + *s.Signal
+		}
+	}
+	if id.Execution != "" {
+		m.Logs.Append(id, logstream.Record{Name: e.config.Name, Stream: "system", Message: message, Level: level})
+	}
 }

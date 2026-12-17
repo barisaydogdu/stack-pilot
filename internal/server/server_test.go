@@ -25,6 +25,12 @@ const endpoint = "/api/v1/workspaces"
 
 func testAPI(t *testing.T, path string) (http.Handler, func()) {
 	t.Helper()
+	srv, done := testServer(t, path)
+	return srv.Handler, done
+}
+
+func testServer(t *testing.T, path string) (*Server, func()) {
+	t.Helper()
 	db, err := database.Open(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
@@ -38,10 +44,14 @@ func testAPI(t *testing.T, path string) (http.Handler, func()) {
 	}
 	runtime := process.New(roots, 300*time.Millisecond, 2)
 	ws := workspace.NewService(workspace.NewRepository(db), runtime)
-	return New(9473, slog.New(slog.NewTextHandler(io.Discard, nil)), ws, service.New(db, roots, runtime), roots, "test").Handler, func() {
+	srv := New(9473, slog.New(slog.NewTextHandler(io.Discard, nil)), ws, service.New(db, roots, runtime), roots, "test")
+	return srv, func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
 		if err := runtime.Shutdown(ctx); err != nil {
+			t.Error(err)
+		}
+		if err := srv.CloseEvents(ctx); err != nil {
 			t.Error(err)
 		}
 		db.Close()

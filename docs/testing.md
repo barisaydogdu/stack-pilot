@@ -32,3 +32,24 @@ For a manual smoke test, launch `make dev`, create a workspace, stop with Ctrl+C
 - Dashboard tests cover approval, action submission, invalidation, duplicate prevention, runtime status, errors, retry, selection, external and disabled behavior, PID and uptime, stale connections and details.
 - `make e2e` requires Go, Make, Node and npm on PATH. The browser fixture isolates HOME and XDG directories. Its two temporary services use random loopback ports. The Makefile checks both goals before launching a Go HTTP server. A separate npm script runs a Node HTTP server. The test verifies independent requests, leader and child replacement, refresh, tab closure, bulk actions, port release, backend SIGTERM, approval persistence, stop-before-delete workflows and source contents. A separate scenario rejects a stale bearer token and unlocks with the temporary file. Screenshots use the three service viewports above.
 - For a manual Ctrl+C check, export temporary absolute XDG paths and a temporary allowed project root before running `make dev`. Unlock using the token created there. Start a disposable foreground command such as `sleep 60`. Check its PID, interrupt the development session, then verify the PID is gone. Never exercise existing developer services as test fixtures.
+
+## Phase 4 verification
+
+Run the standard commands above, then exercise the hot paths independently.
+
+```sh
+go test -count=3 ./internal/events ./internal/logstream ./internal/server ./internal/process
+go test -race -count=1 ./...
+go test -run '^TestTenProcessesWithUnreadSubscriber$' -v ./internal/process
+go test -bench=. -benchmem -run '^$' ./internal/logstream ./internal/events
+npm --prefix web run e2e -- logs.spec.ts
+```
+
+- Event tests use concurrent publishers and cancellation, scoped filters, unread queues, reserved capacity, loss counts and forced resynchronization. WebSocket tests use a real loopback listener, credentials and Origin checks, two clients, replacement, errors, oversized input, an unresponsive peer and server close.
+- Log tests cover split UTF-8, control sequences, progress lines, incomplete lines, JSON and logfmt, nested masking, level handling, truncation, global and local eviction, cursors, execution history, deletion and all export encodings. The Go benchmarks time parsing with retention, append with eviction, four-subscriber distribution with periodic drains, and a snapshot plus regex matches on 5,000 entries.
+- Linux process tests exercise ten simultaneous services writing 1,000 lines each plus child output. The test leaves an event subscriber unread while stopping them. A separate foreground loop writes continuously through restart and stop. The timing printed by the ten-process test excludes browser and HTTP costs.
+- Vitest checks StrictMode connection ownership, subscription replacement, reconnect, late revisions, bounded retention, acknowledgement replay, duplicate suppression, local pause, resume, clear and gap reporting.
+- Playwright builds an isolated Go fixture in the temporary project. Two independently running processes print JSON, shared request IDs, sensitive fields and separate standard streams. A third emits 10,000 lines. Check resizing, collapse, maximize, multiple selection, pinning, search and invalid regex, JSON details, ID correlation, pause, split, cross-tab controls, execution selection, global and workspace scopes, reload, disconnect, recovery, virtualization, jump, export, stop and backend restart. A second test rejects the event channel and watches a real sleep command exit over fallback HTTP. Vite can report a transient connection refusal during deliberate backend restart.
+- For visual review set `STACKPILOT_SCREENSHOTS` to an existing temporary directory. Inspect the three logs images and the split view. Test the dock with the table visible, including keyboard resizing. Avoid recording real project output in screenshots or traces.
+
+See [progress](../PROGRESS.md) for executed checks and measurement limits.
