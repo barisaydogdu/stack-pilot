@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"sync"
 	"time"
@@ -73,8 +74,31 @@ func (m *Manager) act(ctx context.Context, s Service, action string) (string, er
 	if s.Mode != "local" {
 		return "", process.ErrExternal
 	}
+	var end func(string)
+	if m.Guard != nil {
+		var err error
+		end, err = m.Guard(s, action)
+		if err != nil {
+			return "", err
+		}
+	}
+	result, err := m.Execute(ctx, s, action)
+	if end != nil {
+		end(result)
+	}
+	return result, err
+}
+
+func (m *Manager) Database() *sql.DB               { return m.db }
+func (m *Manager) Parallelism() int                { return m.runtime.Parallelism() }
+func (m *Manager) Status(s Service) process.Status { return m.runtime.Status(s.launchConfig(), false) }
+
+func (m *Manager) Execute(ctx context.Context, s Service, action string) (string, error) {
 	return m.runtime.Do(ctx, s.launchConfig(), action, func(ctx context.Context) (process.Config, error) {
 		fresh, err := m.record(ctx, s.ID)
+		if err == nil && !s.UpdatedAt.Equal(fresh.UpdatedAt) {
+			return process.Config{}, process.ErrTrust
+		}
 		return fresh.launchConfig(), err
 	})
 }
@@ -138,5 +162,6 @@ func (m *Manager) bulk(ctx context.Context, workspace, action string, ids []stri
 }
 
 func conflict(err error) bool {
-	return errors.Is(err, process.ErrActive) || errors.Is(err, process.ErrDisabled) || errors.Is(err, process.ErrExternal) || errors.Is(err, process.ErrTrust) || errors.Is(err, process.ErrCleanup)
+	var used InUse
+	return errors.As(err, &used) || errors.Is(err, process.ErrActive) || errors.Is(err, process.ErrDisabled) || errors.Is(err, process.ErrExternal) || errors.Is(err, process.ErrTrust) || errors.Is(err, process.ErrCleanup)
 }

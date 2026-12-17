@@ -156,5 +156,31 @@ func CopyWorkspace(ctx context.Context, tx *sql.Tx, source, target string) error
 			return err
 		}
 	}
-	return nil
+	// Matching by workspace-local name and position is unambiguous inside this copy transaction.
+	_, err = tx.ExecContext(ctx, `INSERT INTO health_checks
+ SELECT lower(hex(randomblob(16))),dst.id,ep.id,h.configuration,dst.created_at,dst.updated_at
+ FROM health_checks h JOIN services src ON src.id=h.service_id
+ JOIN services dst ON dst.workspace_id=? AND dst.name_key=src.name_key
+ JOIN service_endpoints old ON old.id=h.endpoint_id
+ JOIN service_endpoints ep ON ep.service_id=dst.id AND ep.position=old.position WHERE src.workspace_id=?`, target, source)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO service_dependencies
+ SELECT lower(hex(randomblob(16))),a.workspace_id,a.id,b.id,ep.id,d.relationship_type,d.startup_condition,
+ d.auto_start,d.startup_timeout_ms,d.enabled,a.created_at,a.updated_at
+ FROM service_dependencies d JOIN services src ON src.id=d.source_service_id JOIN services dest ON dest.id=d.target_service_id
+ JOIN services a ON a.workspace_id=? AND a.name_key=src.name_key
+ JOIN services b ON b.workspace_id=a.workspace_id AND b.name_key=dest.name_key
+ LEFT JOIN service_endpoints old ON old.id=d.target_endpoint_id
+ LEFT JOIN service_endpoints ep ON ep.service_id=b.id AND ep.position=old.position WHERE d.workspace_id=?`, target, source)
+	return err
+}
+
+// Inventory reads all services and endpoints in the caller's graph transaction.
+func Inventory(ctx context.Context, tx *sql.Tx, workspace string) ([]Service, error) {
+	if err := exists(ctx, tx, workspace); err != nil {
+		return nil, err
+	}
+	return list(ctx, tx, workspace)
 }

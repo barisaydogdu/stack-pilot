@@ -24,7 +24,7 @@ dev:
 
 Check the PID, uptime and diagnostics in **Service Details**. Verify your application independently, for example by requesting its actual local URL. **Running** means Linux launched the command and StackPilot has not observed its exit. Compilation, startup and listening can still fail. A service can expose multiple endpoints or none. StackPilot makes no readiness inference from ports or process existence.
 
-Click **Restart** to replace the process group and **Stop** to terminate it. A restart of an idle service starts it once. Use checkboxes for selected operations or clear the selection for workspace operations. Each service runs independently. There is no dependency ordering. Start skips running instances. Restart starts enabled Local services, including idle ones. Stop includes disabled managed services. Expand **Service results** for individual outcomes.
+Click **Restart** to replace the process group and **Stop** to terminate it. A restart of an idle service starts it once. Use checkboxes for selected operations or clear the selection for workspace operations. Direct actions remain independent. Configured stacks use the [dependency planner](orchestration.md) for Start All, Start Selected and ordered stops. Start skips running instances. Restart starts enabled Local services, including idle ones. Stop includes disabled managed services. Expand **Service results** for individual outcomes.
 
 ## Trust and environment
 
@@ -71,4 +71,11 @@ SIGINT and SIGTERM close admission, drain HTTP and request group shutdown throug
 
 Use foreground commands whose descendants stay in their managed group. Programs creating separate sessions or groups, daemons, services delegated to another supervisor and interactive terminals are outside this contract. Escaped descendants may survive and are never targeted by name or port. SIGKILL of StackPilot or an abnormal crash may leave processes behind. A fresh backend has no ownership of them and never restores PIDs from disk. Check those processes manually before relaunching. Persistent daemon management remains future work.
 
-The backend closes WebSocket admission before stopping managed groups. Output and final statuses can still publish during cleanup. [Delivery shutdown](realtime-events.md) joins clients separately from normal HTTP requests. Phase 5 may gate startup on separately observed readiness.
+The backend closes WebSocket admission before stopping managed groups. Output and final statuses can still publish during cleanup. [Delivery shutdown](realtime-events.md) joins clients separately from normal HTTP requests. Phase 5 gates requested launches on separately observed readiness.
+
+
+## Phase 5 lifecycle coordination
+
+Planned actions and direct controls share the same reservation, command reload, approval and process-group code. A changed saved version cannot replace a reviewed command during reservation. STACKPILOT_HEALTH_ variables are reserved for backend probes and excluded from child environments. A successful endpoint probe has no effect on PID ownership.
+
+Use Start Only to deliberately bypass startup gates. Use Restart with Dependency Checks to revalidate prerequisites before replacing a process. The operation layer can request stop through the service manager. Only the existing process monitors signal Linux groups. Conflicting stops during an active plan return 409. The older synchronous HTTP batch routes remain available for independent lifecycle work. See [claims and cancellation](orchestration.md).

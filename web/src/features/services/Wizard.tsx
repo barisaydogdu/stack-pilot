@@ -1,3 +1,5 @@
+import { Links } from "../orchestration/Dependencies";
+import type { Edge } from "../orchestration/useFlow";
 import { Suggestions, Endpoints } from "./Fields";
 import { useState, useEffect, useRef } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
@@ -44,6 +46,7 @@ type Props = {
 };
 
 export default function Wizard({ workspace, items, item, close, save }: Props) {
+  const [links, setLinks] = useState<Edge[]>([]);
   const [step, setStep] = useState(0);
   const body = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -202,14 +205,16 @@ export default function Wizard({ workspace, items, item, close, save }: Props) {
     if (pending) return;
     setPending(true);
     try {
-      await save(config);
+      await save(links.length ? { ...config, dependencies: links } : config);
     } catch (err) {
       if (err instanceof ApiError && err.fields) {
         const [key, message] = Object.entries(err.fields)[0];
         setStep(
           ["execution_mode", "working_directory"].includes(key)
             ? 0
-            : /^(endpoints|environment_files|browser_url)/.test(key)
+            : /^(dependencies|endpoints|environment_files|browser_url)/.test(
+                  key,
+                )
               ? 2
               : 1,
         );
@@ -501,6 +506,12 @@ export default function Wizard({ workspace, items, item, close, save }: Props) {
         )}
         {step === 2 && (
           <>
+            {!item && (
+              <details>
+                <summary>Dependencies · {links.length}</summary>
+                <Links initial={links} update={setLinks} />
+              </details>
+            )}
             <Endpoints
               values={data.endpoints}
               set={(endpoints) => patch({ endpoints })}
@@ -558,6 +569,16 @@ export default function Wizard({ workspace, items, item, close, save }: Props) {
             </div>
             <div className="review">
               {[
+                [
+                  "Dependencies",
+                  links
+                    .map(
+                      (d) =>
+                        items.find((n) => n.id === d.target_service_id)?.name,
+                    )
+                    .join(", ") ||
+                    (item ? "Manage in Service Details" : "None"),
+                ],
                 ["Execution mode", local ? "Local" : "External"],
                 ["Working directory", data.working_directory || "None"],
                 ["Start command", command(config) || "Managed externally"],

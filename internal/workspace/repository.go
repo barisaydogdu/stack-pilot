@@ -12,6 +12,7 @@ import (
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
 
+	"stackpilot/internal/events"
 	"stackpilot/internal/process"
 	"stackpilot/internal/service"
 )
@@ -165,6 +166,7 @@ func (r *Repository) delete(ctx context.Context, id string, runtime *process.Man
 	}
 	if err = tx.Commit(); err == nil {
 		runtime.Forget("", id)
+		runtime.Logs.Hub.Publish(events.Identity{Workspace: id}, "workspace.removed", nil, 0)
 	}
 	return err
 }

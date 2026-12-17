@@ -1,0 +1,290 @@
+import { createContext, useContext, useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { request } from "../../services/api";
+import { listen, useConnection } from "../realtime/client";
+import { runtime, type Controls } from "../services/runtime";
+import type { Service } from "../services/model";
+import { useActions } from "../workspaces/actions";
+
+export type Edge = {
+  id?: string;
+  source_service_id?: string;
+  target_service_id: string;
+  target_endpoint_id: string;
+  relationship_type: string;
+  startup_condition: string;
+  auto_start: boolean;
+  startup_timeout_ms: number;
+  enabled: boolean;
+};
+export type Check = {
+  id?: string;
+  service_id?: string;
+  endpoint_id: string;
+  type: string;
+  enabled: boolean;
+  timeout_ms: number;
+  startup_timeout_ms: number;
+  interval_ms: number;
+  startup_interval_ms: number;
+  initial_delay_ms: number;
+  failure_threshold: number;
+  success_threshold: number;
+  path: string;
+  expected_status: string;
+  method: string;
+  tls: boolean;
+  grpc_service: string;
+  database: string;
+  username: string;
+  password_env: string;
+  virtual_host: string;
+};
+export type Sample = {
+  state: string;
+  error?: string;
+  checked_at: string;
+  duration_ms: number;
+};
+type Graph = {
+  checks: Record<string, Check>;
+  dependencies: Edge[];
+  revision: string;
+};
+type Step = {
+  service_id: string;
+  name: string;
+  execution_mode: string;
+  intent: string;
+  state: string;
+  message?: string;
+  problem?: string;
+  optional: boolean;
+  shared: boolean;
+  root: boolean;
+  ready: boolean;
+  gates: Edge[] | null;
+  requires: Edge[] | null;
+  review?: Service;
+  started_at_ms: number;
+  completed_at_ms: number;
+};
+type Plan = {
+  action: string;
+  service_ids: string[];
+  steps: Step[];
+  revision: string;
+  excluded: string[] | null;
+  warnings: string[] | null;
+};
+export type Operation = Plan & {
+  operation_id: string;
+  state: string;
+  done: number;
+  successful: number;
+  created_at_ms: number;
+  completed_at_ms: number;
+};
+export function useWorkspaceFlow(
+  id: string,
+  items: Service[],
+  controls: Controls,
+  close: () => void,
+) {
+  const base = "workspaces/" + id + "/";
+  const client = useQueryClient();
+  const { notify } = useActions();
+  const connected = useConnection() === "Connected";
+  const options = {
+    enabled: items.length > 0,
+    refetchInterval: connected ? (false as const) : 3000,
+    retry: false,
+  };
+  const graph = useQuery({
+    ...options,
+    queryKey: ["flow", id, "graph"],
+    queryFn: () => request<Graph>(base + "graph"),
+  });
+  const { data: health = {} } = useQuery({
+    ...options,
+    queryKey: ["flow", id, "health"],
+    queryFn: () => request<Record<string, Sample>>(base + "health"),
+  });
+  const { data: operations = [] } = useQuery({
+    ...options,
+    queryKey: ["flow", id, "operations"],
+    queryFn: () => request<Operation[]>(base + "operations"),
+  });
+  useEffect(() => {
+    let timer: number | undefined;
+    const keys = new Set<string>();
+    const off = listen((e) => {
+      if (e.workspace_id && e.workspace_id !== id) return;
+      if (e.type.startsWith("orchestration.")) keys.add("operations");
+      else if (
+        e.type === "health.changed" ||
+        e.type === "service.status.changed"
+      )
+        keys.add("health");
+      else if (
+        [
+          "dependency.changed",
+          "health.configuration.changed",
+          "service.configuration.changed",
+          "subscribed",
+          "resync.required",
+        ].includes(e.type)
+      )
+        keys.add("all");
+      else return;
+      timer ??= window.setTimeout(() => {
+        for (const k of keys)
+          void client.invalidateQueries({
+            queryKey: k === "all" ? ["flow", id] : ["flow", id, k],
+          });
+        keys.clear();
+        timer = undefined;
+      }, 100);
+    });
+    return () => {
+      off();
+      clearTimeout(timer);
+    };
+  }, [id, client]);
+  const edges = graph.data?.dependencies ?? [];
+  const checks = graph.data?.checks ?? {};
+  const [plan, setPlan] = useState<Plan>();
+  const [busy, setBusy] = useState(false);
+  const [issue, setIssue] = useState("");
+  const [fast, setFast] = useState(
+    () => localStorage.getItem("sp-fast") === "true",
+  );
+  const [focus, setFocus] = useState("");
+  const name = (key: string) =>
+    items.find((i) => i.id === key)?.name ?? "Removed service";
+  const outgoing = (key: string) =>
+    edges.filter((d) => d.source_service_id === key);
+  const incoming = (key: string) =>
+    edges.filter((d) => d.target_service_id === key);
+  function ready(d: Edge) {
+    const n = items.find((i) => i.id === d.target_service_id);
+    return (
+      n?.enabled &&
+      (n.execution_mode === "external" ||
+        controls.byId.get(n.id)?.state === "running") &&
+      (d.startup_condition === "running" ||
+        health[d.target_endpoint_id]?.state === "healthy")
+    );
+  }
+  function summary(n: Service) {
+    const links = outgoing(n.id).filter(
+      (e) => e.enabled && e.relationship_type !== "informational",
+    );
+    const good = links.filter(ready).length;
+    const states = n.endpoints.flatMap((e) => health[e.id!]?.state ?? []);
+    return {
+      health:
+        ["unhealthy", "checking", "unknown", "healthy", "disabled"].find((x) =>
+          states.includes(x),
+        ) ?? "unknown",
+      dependencies: links.length
+        ? good + "/" + links.length + " ready"
+        : "None",
+      degraded:
+        good < links.length && controls.byId.get(n.id)?.state === "running",
+    };
+  }
+  async function refresh() {
+    await client.invalidateQueries({ queryKey: ["flow", id] });
+  }
+  async function submit(p: Plan) {
+    setBusy(true);
+    setIssue("");
+    try {
+      for (const step of p.steps)
+        if (step.review) await runtime.trust(step.review);
+      const op = await request<Operation>(base + "operations", "POST", {
+        action: p.action,
+        service_ids: p.service_ids,
+        revision: p.revision,
+      });
+      setFocus(op.operation_id);
+      setPlan(undefined);
+      controls.select([]);
+      await refresh();
+    } catch (e) {
+      if (plan) setIssue((e as Error).message);
+      else notify((e as Error).message);
+    } finally {
+      setBusy(false);
+      void client.invalidateQueries({ queryKey: ["services", id] });
+    }
+  }
+  async function preview(action: string, ids?: string[], force = true) {
+    setIssue("");
+    setBusy(true);
+    try {
+      const p = await request<Plan>(base + "plans", "POST", {
+        action,
+        service_ids: ids,
+      });
+      close();
+      if (
+        !force &&
+        fast &&
+        action === "start" &&
+        !p.warnings?.length &&
+        !p.steps.some((t) => t.review || t.problem)
+      )
+        await submit(p);
+      else setPlan(p);
+    } catch (e) {
+      notify((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  function only(n: Service) {
+    const missing = outgoing(n.id).filter(
+      (e) => e.enabled && e.relationship_type === "required" && !ready(e),
+    );
+    if (missing.length)
+      notify(
+        "Starting only " +
+          n.name +
+          ". Unavailable or unchecked: " +
+          missing.map((e) => name(e.target_service_id)).join(", "),
+      );
+    controls.run("start", n);
+  }
+  return {
+    items,
+    controls,
+    edges,
+    checks,
+    health,
+    operations,
+    issue,
+    busy,
+    plan,
+    setPlan,
+    preview,
+    submit,
+    refresh,
+    name,
+    outgoing,
+    incoming,
+    ready,
+    summary,
+    only,
+    base,
+    focus,
+    setFocus,
+    fast,
+    setFast,
+    problem: graph.error?.message,
+  };
+}
+export type Flow = ReturnType<typeof useWorkspaceFlow>;
+export const FlowContext = createContext<Flow | null>(null);
+export const useFlow = () => useContext(FlowContext)!;

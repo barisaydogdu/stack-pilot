@@ -47,6 +47,7 @@ func Run(ctx context.Context, logger *slog.Logger) error {
 	logs := logstream.New(events.New(), cfg.Logs, token)
 	processes := process.NewWithLogs(roots, cfg.StopTimeout, cfg.Parallel, logs)
 	srv := server.New(cfg.Port, logger, workspace.NewService(workspace.NewRepository(db), processes), service.New(db, roots, processes), roots, token)
+	defer srv.Engine.Close()
 	listener, err := net.Listen("tcp", srv.Addr)
 	if err != nil {
 		return fmt.Errorf("start API: %w", err)
@@ -64,6 +65,7 @@ func Run(ctx context.Context, logger *slog.Logger) error {
 	srv.StopSubscriptions()
 	httpDone := make(chan error, 1)
 	go func() { httpDone <- srv.Shutdown(shutdown) }()
+	srv.Engine.Close()
 	cleanup := processes.Shutdown(shutdown)
 	eventsErr := srv.CloseEvents(shutdown)
 	httpErr := <-httpDone

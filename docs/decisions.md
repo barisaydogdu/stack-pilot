@@ -36,3 +36,12 @@
 - Phases 3–5 separate runtime from health. Endpoint-specific and process-specific probes allow readiness to differ from process existence. A required startup condition gates its dependent. Optional failures warn or degrade. Sorting only blocking edges prevents false cycles from two-way communication.
 - Phases 6–7 keep ownership explicit for native, Docker, Compose, external and debug execution. Infrastructure uses the same model. Readiness cannot confer permission to terminate an IDE, terminal or independently managed process. Delve launch and external observation have different ownership.
 - Phases 8–12 preserve protocol and connection choices through environment mappings, portable profiles, graphs, monitoring, hybrid environments and CLI workflows. Reuse the same domain rules across interfaces.
+
+## Phase 5
+
+- Use immutable workspace graphs and immediate SQLite transactions. Full graph validation on write prevents concurrent individually valid edits from committing a blocking cycle. Deferred endpoint foreign keys preserve the existing atomic endpoint replacement model.
+- Use source-to-prerequisite DFS postorder with an active path index. Only required edges constrain order. Endpoint-specific gates allow consumers of a shared process to proceed independently.
+- Use a coordinator per admitted operation, bounded lifecycle calls, a separate bounded health scheduler and context cancellation. Keep native ownership, runtime states, health and operation steps distinct. Capture execution-specific provenance and protect survivors through graph traversal during cleanup.
+- Bind previews to configuration versions and shutdown impact. Preserve command approval and recheck after process reservation. A cancellation normally leaves committed native processes running.
+- Use standard gRPC health, pgx for PostgreSQL, amqp091-go for channels and the existing coder/websocket client. A small bounded RESP exchange permits AUTH, SELECT and PING only. Keep PostgreSQL queries fixed to SELECT 1.
+- Limit probes to pinned loopback and individually approved private IP addresses. Reserve a backend environment prefix for password references. No credential store, arbitrary probe URLs, shell checks, Docker control or debugger launching.

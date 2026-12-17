@@ -53,3 +53,30 @@ npm --prefix web run e2e -- logs.spec.ts
 - For visual review set `STACKPILOT_SCREENSHOTS` to an existing temporary directory. Inspect the three logs images and the split view. Test the dock with the table visible, including keyboard resizing. Avoid recording real project output in screenshots or traces.
 
 See [progress](../PROGRESS.md) for executed checks and measurement limits.
+
+## Phase 5 verification
+
+Run the standard suite, then target concurrency, protocols and planning separately.
+
+```sh
+go test -race -count=1 ./...
+go test -count=3 ./internal/dependency ./internal/health ./internal/server
+go test -run '^$' -bench=. -benchmem ./internal/dependency ./internal/orchestrator
+npm --prefix web run e2e -- orchestration.spec.ts
+```
+
+The server suite uses isolated SQLite, temporary sleep processes and ephemeral listeners. It checks cycle serialization, stale approvals and plans, distinct gates, monitor recovery, cancellation with concurrent claims, survivor cleanup, external timeouts, partial success and retry. Graph coverage includes 5,000 nodes. Protocol tests use local HTTP, gRPC, WebSocket and RESP fixtures. A slow listener verifies probe admission and stale execution isolation.
+
+Disposable infrastructure tests are opt-in. Set absolute paths to individual server binaries available on the machine. No existing server address or credentials are accepted. PostgreSQL needs initdb beside postgres. RabbitMQ needs Erlang and epmd on PATH. Run as an unprivileged Linux user.
+
+```sh
+STACKPILOT_TEST_POSTGRES=/usr/lib/postgresql/18/bin/postgres \
+STACKPILOT_TEST_REDIS=/usr/bin/redis-server \
+STACKPILOT_TEST_VALKEY=/usr/bin/valkey-server \
+STACKPILOT_TEST_RABBITMQ=/path/to/rabbitmq_server/sbin/rabbitmq-server \
+go test -count=1 -v -run TestDisposableServers ./internal/health
+```
+
+Each enabled test generates private credentials, starts a server on an ephemeral loopback port with temporary storage, checks success and invalid-password rejection, and cleans up the foreground group. Missing binaries are reported as skips. These integration tests need no Docker.
+
+Playwright exercises actual Node foreground commands with randomized local ports, an externally managed HTTP listener, delayed and failed readiness, an optional missing executable, parallel branches, shared cleanup, cancellation, cycle diagnostics, logs, reload, form validation and measured connection results. Set STACKPILOT_SCREENSHOTS to an existing temporary directory to inspect the compact progress panel, health columns and log dock at 1366×768, 1440×900 and 1920×1080. See [results and limits](../PROGRESS.md).

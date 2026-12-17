@@ -21,4 +21,10 @@ Status events update only the corresponding TanStack Query runtime cache. Older 
 
 Stop admitting upgrades and subscription changes. Drain HTTP while the manager stops groups and joins pipe readers, ingestion workers and monitors. Then close the hub, signal hijacked sockets, join handlers and close SQLite. The application deadline is the process grace period plus five seconds. Final events can be collected during drain. Delivery to a closing browser is best effort. Backend termination discards history.
 
-Phase 5 can publish dependency operation progress and separate readiness observations through this hub. The current system infers no readiness and schedules no dependent starts.
+## Phase 5 progress
+
+The same hub carries committed dependency and check edits, health transitions, and operation snapshots signalled by ID. A coordinator publishes immutable step summaries and bounded progress updates. Multiple tabs share the backend operation. An HTTP disconnect leaves accepted work running. The worker pool wakes readiness waiters for fresh samples locally. Repeated identical successes never create browser traffic.
+
+The dashboard coalesces operation, graph and health invalidations for 100 ms. A subscription acknowledgement, resync control or reconnect refreshes all three over authenticated HTTP. Disconnected tabs use a three-second fallback. The runtime cache still holds native statuses only. A blocked step cannot overwrite a running process badge. Selecting an operation log action uses the existing service filter.
+
+Shutdown cancels operations and monitors before final process cleanup and socket drain. See [protocol](websocket-protocol.md) and [orchestration](orchestration.md).

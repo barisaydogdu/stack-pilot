@@ -1,3 +1,5 @@
+import { Batch } from "../orchestration/Operations";
+import { useFlow } from "../orchestration/useFlow";
 import { useState, useEffect } from "react";
 import { listen } from "../realtime/client";
 import type { RecordData } from "../logs/feed";
@@ -31,6 +33,18 @@ export function Buttons({
   controls,
   full = false,
 }: Props & { full?: boolean }) {
+  const f = useFlow();
+  const linked = f
+    .outgoing(item.id)
+    .some((e) => e.enabled && e.relationship_type !== "informational");
+  const affected = f
+    .incoming(item.id)
+    .some(
+      (e) =>
+        e.enabled &&
+        e.relationship_type === "required" &&
+        controls.byId.get(e.source_service_id!)?.pid,
+    );
   const r = controls.byId.get(item.id);
   if (!r || item.execution_mode === "external") return null;
   const available = {
@@ -44,7 +58,11 @@ export function Buttons({
         if (!available[action]) return null;
         const Icon = operations[action];
         const name =
-          action === "start" && r.state === "failed" ? "Retry" : title(action);
+          action === "start" && linked
+            ? "Start with Dependencies"
+            : action === "start" && r.state === "failed"
+              ? "Retry"
+              : title(action);
         return (
           <Button
             key={action}
@@ -53,7 +71,13 @@ export function Buttons({
             title={name + " " + item.name}
             aria-label={full ? name : name + " " + item.name}
             disabled={controls.busy}
-            onClick={() => controls.run(action, item)}
+            onClick={() =>
+              action === "start" && linked
+                ? f.preview(action, [item.id], false)
+                : action !== "start" && affected
+                  ? f.preview(action, [item.id])
+                  : controls.run(action, item)
+            }
           >
             <Icon />
             {full && name}
@@ -88,6 +112,10 @@ export function RuntimeBar({
   items: Service[];
   controls: Controls;
 }) {
+  const f = useFlow();
+  const planned =
+    f.edges.some((e) => e.enabled && e.relationship_type !== "informational") ||
+    Object.keys(f.checks).length > 0;
   const states = items.map((s) => label(s, c.byId.get(s.id)));
   const summary = [
     "Running",
@@ -143,10 +171,20 @@ export function RuntimeBar({
                 key={action}
                 size="sm"
                 variant="outline"
-                title="Run independently, without dependency ordering"
+                title={
+                  planned && action !== "restart"
+                    ? "Review dependency plan"
+                    : "Run independently"
+                }
                 disabled={c.busy || !eligible}
                 onClick={() =>
-                  c.run(action, undefined, chosen ? "selected" : "all")
+                  planned && action !== "restart"
+                    ? f.preview(
+                        !chosen && action === "stop" ? "stop_all" : action,
+                        chosen ? c.selected : undefined,
+                        action === "stop",
+                      )
+                    : c.run(action, undefined, chosen ? "selected" : "all")
                 }
               >
                 <Icon />
@@ -154,6 +192,7 @@ export function RuntimeBar({
               </Button>
             );
           })}
+          <Batch />{" "}
         </div>
       </div>
       {!!c.results.length && (
@@ -246,7 +285,7 @@ export function RuntimeDetails({ item, controls }: Props) {
         )}
       </div>
       {item.execution_mode === "external" ? (
-        <p>Managed externally. Availability is not monitored.</p>
+        <p>Managed externally. Configure availability under Health Checks.</p>
       ) : (
         r && (
           <>

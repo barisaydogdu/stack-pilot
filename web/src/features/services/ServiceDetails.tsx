@@ -1,3 +1,7 @@
+import { useState } from "react";
+import { FlowActions } from "../orchestration/Operations";
+import { Checks } from "../orchestration/Checks";
+import { Dependencies } from "../orchestration/Dependencies";
 import { RuntimeDetails } from "./RuntimeControls";
 import type { Controls } from "./runtime";
 import * as Menu from "@radix-ui/react-dropdown-menu";
@@ -33,7 +37,14 @@ import {
 import type { Column } from "./Dashboard";
 
 export type Action =
-  "logs" | "view" | "edit" | "remove" | "duplicate" | "toggle";
+  | "dependencies"
+  | "health"
+  | "logs"
+  | "view"
+  | "edit"
+  | "remove"
+  | "duplicate"
+  | "toggle";
 export type Run = (action: Action, item: Service) => void;
 export const status = (s: Service) =>
   s.directory_missing
@@ -137,6 +148,7 @@ export function Actions({ item, run }: { item: Service; run: Run }) {
             <SquareTerminal />
             View Logs
           </Menu.Item>
+          <FlowActions item={item} run={run} />
           <Menu.Item onSelect={() => run("edit", item)}>
             <Pencil />
             Edit
@@ -173,6 +185,7 @@ export function Actions({ item, run }: { item: Service; run: Run }) {
 }
 
 export function Drawer({
+  initial,
   controls,
   item: s,
   items,
@@ -182,9 +195,11 @@ export function Drawer({
   item: Service;
   items: Service[];
   run: Run;
+  initial: Action;
   controls: Controls;
   close: () => void;
 }) {
+  const [tab, select] = useState(initial);
   return (
     <Modal title="Service Details" kind="drawer" close={close}>
       <div className="sp-body">
@@ -192,99 +207,118 @@ export function Drawer({
           <Badge item={s} />
           <h2>{s.name}</h2>
         </div>
-        {s.description && <p>{s.description}</p>}
-        {s.directory_missing && (
-          <p className="sp-warning">
-            Directory unavailable. Edit this service to update its location.
-          </p>
-        )}
-        {conflicts(s, items, s.id).map((message) => (
-          <p className="sp-warning" key={message}>
-            {message}
-          </p>
-        ))}
-        <RuntimeDetails item={s} controls={controls} />
-        <Button variant="outline" onClick={() => run("logs", s)}>
-          <SquareTerminal />
-          View Logs
-        </Button>
-        <h3>Overview</h3>
-        <div className="review">
-          {[
-            ["Category", categories[s.category]],
-            ["Project type", types[s.project_type]],
-            ["Mode", mode(s)],
-            ["Enabled", s.enabled ? "Yes" : "No"],
-            ["Created", date(s.created_at)],
-            ["Updated", date(s.updated_at)],
-            ["Tags", s.tags.join(", ") || "None"],
-          ].map(([label, value]) => (
-            <div key={label}>
-              <span>{label}</span>
-              {value}
-            </div>
+        <div className="flow-tabs">
+          {(["view", "dependencies", "health"] as const).map((k) => (
+            <button key={k} aria-pressed={tab === k} onClick={() => select(k)}>
+              {k === "view"
+                ? "Details"
+                : k === "health"
+                  ? "Health Checks"
+                  : "Dependencies"}
+            </button>
           ))}
         </div>
-        <h3>Configuration</h3>
-        {s.working_directory && (
-          <div>
-            <small>Working directory</small>
-            <Technical value={s.working_directory} />
-          </div>
-        )}
-        {s.executable ? (
-          <>
-            <div>
-              <small>Start command</small>
-              <Technical value={command(s)} />
-            </div>
-            <div className="review">
-              <div>
-                <span>Executable</span>
-                <code>{s.executable}</code>
-              </div>
-              <div>
-                <span>Arguments</span>
-                <code>{JSON.stringify(s.arguments)}</code>
-              </div>
-            </div>
-          </>
+        {tab === "health" ? (
+          <Checks item={s} />
+        ) : tab === "dependencies" ? (
+          <Dependencies item={s} />
         ) : (
-          <p>Managed externally</p>
-        )}
-        <div>
-          <small>Environment files</small>
-          {s.environment_references.length ? (
-            s.environment_references.map((f) => (
-              <div className="sp-row justify-between" key={f.id}>
-                <code>{f.path}</code>
-                {f.exists ? "Exists" : "Missing"}
+          <>
+            {s.description && <p>{s.description}</p>}
+            {s.directory_missing && (
+              <p className="sp-warning">
+                Directory unavailable. Edit this service to update its location.
+              </p>
+            )}
+            {conflicts(s, items, s.id).map((message) => (
+              <p className="sp-warning" key={message}>
+                {message}
+              </p>
+            ))}
+            <RuntimeDetails item={s} controls={controls} />
+            <Button variant="outline" onClick={() => run("logs", s)}>
+              <SquareTerminal />
+              View Logs
+            </Button>
+            <h3>Overview</h3>
+            <div className="review">
+              {[
+                ["Category", categories[s.category]],
+                ["Project type", types[s.project_type]],
+                ["Mode", mode(s)],
+                ["Enabled", s.enabled ? "Yes" : "No"],
+                ["Created", date(s.created_at)],
+                ["Updated", date(s.updated_at)],
+                ["Tags", s.tags.join(", ") || "None"],
+              ].map(([label, value]) => (
+                <div key={label}>
+                  <span>{label}</span>
+                  {value}
+                </div>
+              ))}
+            </div>
+            <h3>Configuration</h3>
+            {s.working_directory && (
+              <div>
+                <small>Working directory</small>
+                <Technical value={s.working_directory} />
               </div>
-            ))
-          ) : (
-            <p>None</p>
-          )}
-        </div>
-        <h3>
-          <Network size={15} />
-          Network
-        </h3>
-        {!s.endpoints.length && <p>No endpoints</p>}
-        {s.endpoints.map((e) => (
-          <div key={e.id}>
-            <small>
-              {e.name}
-              {e.is_primary ? " · Primary" : ""}
-            </small>
-            <Technical value={mapping(e)} />
-          </div>
-        ))}
-        {s.browser_url && (
-          <div>
-            <small>Browser URL</small>
-            <Technical value={s.browser_url} />
-          </div>
-        )}
+            )}
+            {s.executable ? (
+              <>
+                <div>
+                  <small>Start command</small>
+                  <Technical value={command(s)} />
+                </div>
+                <div className="review">
+                  <div>
+                    <span>Executable</span>
+                    <code>{s.executable}</code>
+                  </div>
+                  <div>
+                    <span>Arguments</span>
+                    <code>{JSON.stringify(s.arguments)}</code>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <p>Managed externally</p>
+            )}
+            <div>
+              <small>Environment files</small>
+              {s.environment_references.length ? (
+                s.environment_references.map((f) => (
+                  <div className="sp-row justify-between" key={f.id}>
+                    <code>{f.path}</code>
+                    {f.exists ? "Exists" : "Missing"}
+                  </div>
+                ))
+              ) : (
+                <p>None</p>
+              )}
+            </div>
+            <h3>
+              <Network size={15} />
+              Network
+            </h3>
+            {!s.endpoints.length && <p>No endpoints</p>}
+            {s.endpoints.map((e) => (
+              <div key={e.id}>
+                <small>
+                  {e.name}
+                  {e.is_primary ? " · Primary" : ""}
+                </small>
+                <Technical value={mapping(e)} />
+              </div>
+            ))}
+            {s.browser_url && (
+              <div>
+                <small>Browser URL</small>
+                <Technical value={s.browser_url} />
+              </div>
+            )}
+          </>
+        )}{" "}
       </div>
       <footer>
         <Button

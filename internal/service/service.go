@@ -12,14 +12,21 @@ import (
 	"stackpilot/internal/process"
 )
 
+type InUse string
+
+func (e InUse) Error() string { return string(e) }
+
 type Manager struct {
+	SaveLinks func(context.Context, *sql.Tx, Service, []Relationship) error
+	// Guard reserves explicit lifecycle requests alongside planned operations.
+	Guard   func(Service, string) (func(string), error)
 	db      *sql.DB
 	roots   filesystem.Roots
 	runtime *process.Manager
 }
 
 func New(db *sql.DB, roots filesystem.Roots, runtime *process.Manager) *Manager {
-	return &Manager{db, roots, runtime}
+	return &Manager{db: db, roots: roots, runtime: runtime}
 }
 
 func (m *Manager) List(ctx context.Context, workspaceID string) ([]Service, error) {
@@ -76,12 +83,33 @@ func (m *Manager) Create(ctx context.Context, workspaceID string, c Changes) (Se
 	if err = exists(ctx, tx, workspaceID); err != nil {
 		return Service{}, err
 	}
-	return m.persist(ctx, tx, s, true)
+	return m.persist(ctx, tx, s, true, c.Dependencies)
 }
 
-func (m *Manager) persist(ctx context.Context, tx *sql.Tx, s Service, create bool) (Service, error) {
+func (m *Manager) persist(ctx context.Context, tx *sql.Tx, s Service, create bool, links *[]Relationship) (Service, error) {
 	if err := save(ctx, tx, &s, create); err != nil {
 		return Service{}, err
+	}
+	if links != nil {
+		if m.SaveLinks == nil {
+			return Service{}, Fields{"dependencies": "Unavailable"}
+		}
+		if err := m.SaveLinks(ctx, tx, s, *links); err != nil {
+			return Service{}, Fields{"dependencies": err.Error()}
+		}
+	}
+	if !create {
+		var invalid bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(
+ SELECT 1 FROM service_dependencies d WHERE target_service_id=? AND
+ ((target_endpoint_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM service_endpoints WHERE id=d.target_endpoint_id))
+ OR (?='external' AND (auto_start OR (relationship_type!='informational' AND startup_condition='running'))))
+ UNION ALL SELECT 1 FROM health_checks h WHERE service_id=? AND NOT EXISTS(SELECT 1 FROM service_endpoints WHERE id=h.endpoint_id))`, s.ID, s.Mode, s.ID).Scan(&invalid); err != nil {
+			return Service{}, err
+		}
+		if invalid {
+			return Service{}, InUse("Remove dependent relationships or health checks before deleting their endpoint or changing ownership")
+		}
 	}
 	if err := tx.QueryRowContext(ctx, "SELECT trusted FROM services WHERE id=?", s.ID).Scan(&s.Trusted); err != nil {
 		return Service{}, err
@@ -127,7 +155,7 @@ func (m *Manager) Update(ctx context.Context, id string, c Changes) (Service, er
 	if err = m.validate(&s.Config, previous); err != nil {
 		return Service{}, err
 	}
-	return m.persist(ctx, tx, s, false)
+	return m.persist(ctx, tx, s, false, c.Dependencies)
 }
 
 func (m *Manager) Duplicate(ctx context.Context, id string) (Service, error) {
@@ -148,7 +176,7 @@ func (m *Manager) Duplicate(ctx context.Context, id string) (Service, error) {
 			suffix = fmt.Sprintf(" Copy %d", n)
 		}
 		s.Name = string(base[:min(len(base), 80-len(suffix))]) + suffix
-		result, err := m.persist(ctx, tx, s, true)
+		result, err := m.persist(ctx, tx, s, true, nil)
 		if !errors.Is(err, ErrDuplicate) {
 			return result, err
 		}
@@ -169,6 +197,13 @@ func (m *Manager) Delete(ctx context.Context, id string) error {
 		return ErrMissing
 	} else if err != nil {
 		return err
+	}
+	var names string
+	if err := tx.QueryRowContext(ctx, `SELECT coalesce(group_concat(DISTINCT s.name),'') FROM service_dependencies d JOIN services s ON s.id=d.source_service_id WHERE target_service_id=?`, id).Scan(&names); err != nil {
+		return err
+	}
+	if names != "" {
+		return InUse("Remove dependencies first. Referenced by " + names)
 	}
 	result, err := tx.ExecContext(ctx, "DELETE FROM services WHERE id=?", id)
 	if err != nil {
@@ -191,3 +226,6 @@ func (m *Manager) Delete(ctx context.Context, id string) error {
 func (m *Manager) changed(s Service) {
 	m.Logs().Hub.Publish(events.Identity{Workspace: s.WorkspaceID, Service: s.ID}, "service.configuration.changed", nil, 0)
 }
+
+// Inspect performs filesystem checks after the graph transaction has closed.
+func (m *Manager) Inspect(n Service) Service { m.inspect(&n); return n }

@@ -51,7 +51,12 @@ func launch(roots filesystem.Roots, c Config, logs *logstream.Store, id events.I
 	cmd := exec.Command(c.Executable, c.Arguments...)
 	// chdir happens before exec and before the CLOEXEC directory fd closes.
 	cmd.Dir = "/proc/self/fd/" + strconv.Itoa(int(dir.Fd()))
-	cmd.Env = append(os.Environ(), "PWD="+canonical)
+	for _, entry := range os.Environ() {
+		if !strings.HasPrefix(entry, "STACKPILOT_HEALTH_") {
+			cmd.Env = append(cmd.Env, entry)
+		}
+	}
+	cmd.Env = append(cmd.Env, "PWD="+canonical)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	out, err := openStream(logs, id, c.Name, "stdout")
 	if err != nil {

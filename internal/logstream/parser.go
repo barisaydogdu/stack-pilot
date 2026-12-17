@@ -50,7 +50,7 @@ func NewParser(secrets ...string) *Parser {
 	var pairs []string
 	for _, item := range os.Environ() {
 		name, value, _ := strings.Cut(item, "=")
-		if sensitive.MatchString(name) || strings.Contains(strings.ToLower(name), "key") {
+		if strings.HasPrefix(name, "STACKPILOT_HEALTH_") || sensitive.MatchString(name) || strings.Contains(strings.ToLower(name), "key") {
 			secrets = append(secrets, value)
 		}
 	}
