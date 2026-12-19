@@ -22,7 +22,7 @@ Expect a single `connection.ready` envelope. New connections receive no publicat
 - Supply one workspace or explicit `"global":true`. Omit service_ids for all services in scope. Supply one to 128 distinct IDs for a subset. The backend checks the workspace and each service against SQLite.
 - Each valid subscribe atomically replaces the visible scope from the client's perspective at the `subscribed` acknowledgement. Discard data during switching and ignore acknowledgements for superseded request IDs. Fetch retained history after acknowledgement. Send `{"type":"unsubscribe","request_id":"2"}` to go idle. The response is `unsubscribed`.
 - Use a string request_id up to 128 bytes. The acknowledgement includes it in data. Invalid JSON, unknown fields, unsupported actions, missing records and invalid event names produce an `error` envelope with data.code, data.message and request_id when available. Invalid requests leave the existing scope intact. Oversized or binary input and sustained command flooding may close the connection.
-- Omit events for all publication types. Allowed names are `service.log`, `service.configuration.changed`, `service.status.changed`, `operation.started`, `operation.progress`, `operation.completed`, `operation.failed` and `logs.dropped`. Log subscriptions include loss notifications. Lifecycle actions always use authenticated HTTP.
+- Omit events for all publication types. Phase 4 names are `service.log`, `service.configuration.changed`, `service.status.changed`, `operation.started`, `operation.progress`, `operation.completed`, `operation.failed` and `logs.dropped`. Log subscriptions include loss notifications. Lifecycle actions always use authenticated HTTP.
 
 ## Delivery
 
@@ -45,3 +45,17 @@ Control frames report the current sequence watermark and can repeat it. Only ded
 - Protocol pings run every 15 seconds. Read continuously so the library can process pongs. The server gives a pong and each data write five seconds. Successful pings also produce a heartbeat control envelope for browser applications.
 
 See [recovery](realtime-events.md) and [log retrieval](log-management.md).
+
+## Phase 5 events
+
+The same subscription accepts these additional names. Scope by workspace for complete operation visibility.
+
+| Event | Data |
+| --- | --- |
+| dependency.changed, health.configuration.changed | Committed mutation method and service identity in the envelope. Refresh the workspace graph. |
+| health.changed | endpoint_id and result with state, checked_at, duration_ms and an optional sanitized error |
+| orchestration.started | operation_id |
+| orchestration.step.changed | operation_id, state and message, with service_id in the envelope |
+| orchestration.progress, orchestration.completed, orchestration.failed, orchestration.cancelled | operation_id, state, done and successful |
+
+The native operation events are still emitted for each lifecycle call. Orchestration IDs refer to the enclosing plan. Unknown event types on an unfiltered subscription can be ignored. Recover snapshots with GET /api/v1/workspaces/{id}/operations and /health after acknowledgement or a gap.

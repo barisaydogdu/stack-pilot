@@ -46,7 +46,7 @@ If 9473 is occupied, run `STACKPILOT_PORT=9480 make dev`. Use the same value in 
 5. Add named endpoints as needed. A Go backend can have HTTP on 8080 and gRPC on 50051. A frontend may use HTTP on 5173. Workers can omit endpoints. Check your actual port choices separately. StackPilot compares saved mappings only.
 6. Select environment filenames explicitly or enter project-relative paths. Their order is saved. StackPilot checks existence without reading values. Review and click **Save Service**.
 
-For a project launched by an IDE or a terminal, select **External Service**. The directory and command are optional. StackPilot never adopts or signals External services. **Disable** prevents starting or restarting a Local service. It leaves an existing process available to stop explicitly. No availability probes, Docker lifecycle or environment injection run in this phase.
+For a project launched by an IDE or a terminal, select **External Service**. The directory and command are optional. StackPilot never adopts or signals External services. **Disable** prevents starting or restarting a Local service. It leaves an existing process available to stop explicitly. External services support explicitly configured endpoint checks. Docker lifecycle and environment injection remain planned.
 
 The browser starts at the workspace root if permitted and available, otherwise at home. By default the backend allows the current home directory. Add existing absolute project roots outside home with a colon-separated list and restart the backend.
 
@@ -60,7 +60,7 @@ Workspace records do not expand this allowlist. See [directory and discovery lim
 
 Open the workspace, click **Start** beside an enabled Local service, check the exact command and directory, then choose **Trust and Start**. For example, use `make run dev` in a directory whose Makefile supports both goals. See the [working Makefile and launch examples](docs/process-management.md). StackPilot inherits the backend PATH. Start from your prepared terminal if you use a version manager.
 
-A green Running badge tracks the command process. Verify the application separately. Open **Service Details** for PID, uptime, group, exit information and recent diagnostics. **Restart** waits for group cleanup before launching the latest approved configuration. **Stop** sends SIGTERM and escalates to SIGKILL if needed. Select rows to act on a subset. Workspace actions run independently without dependency ordering.
+A green Running badge tracks the command process. Verify the application separately. Open **Service Details** for PID, uptime, group, exit information and recent diagnostics. **Restart** waits for group cleanup before launching the latest approved configuration. **Stop** sends SIGTERM and escalates to SIGKILL if needed. Select rows to act on a subset. Start All and Start Selected use dependency ordering for configured stacks. Independent startup remains available from the startup options menu.
 
 Browser refresh and closure leave services alive. Stop the backend normally to clean up its groups. Detached programs and backend crashes can leave processes behind. StackPilot never reattaches old PIDs. Keep commands in the foreground.
 
@@ -68,6 +68,14 @@ Browser refresh and closure leave services alive. Stop the backend normally to c
 | --- | --- | --- |
 | `STACKPILOT_STOP_TIMEOUT` | `5s` | Positive Go duration up to `1m` |
 | `STACKPILOT_PARALLEL_STARTS` | `4` | Integer from 1 to 32 |
+
+## Start a stack
+
+Open a target service and configure **Health Checks** for the endpoints its consumers need. On the consumer, open **Dependencies**, add the targets and choose Required, Optional or Informational. Choose Running for a managed worker or Ready for a checked endpoint. Only Local targets can opt into auto-start.
+
+Select **Start with Dependencies** or **Preview Startup Plan** from the service menu. Review commands before granting approval. Inspect live progress, cancel pending work or retry unsuccessful roots. Use **Stop with Unused Dependencies** to preserve manual and shared processes. A stopped managed process and a failed endpoint check have separate indicators.
+
+Follow the [multi-service walkthrough](docs/orchestration.md) for shared PostgreSQL, RabbitMQ, Valkey and an IDE-launched service. See [relationship rules](docs/dependency-engine.md) and [health check configuration and credentials](docs/health-checks.md). Additional private IP targets require explicit STACKPILOT_PROBE_IPS configuration.
 
 ## Monitor services
 

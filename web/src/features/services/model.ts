@@ -98,6 +98,7 @@ export type Endpoint = {
 };
 export type Command = { executable: string; arguments: string[] };
 export type Config = Command & {
+  dependencies?: import("../orchestration/useFlow").Edge[];
   name: string;
   description: string;
   category: string;

@@ -14,6 +14,7 @@ import (
 func Register(r chi.Router, m *Manager, logger *slog.Logger) {
 	respond := func(w http.ResponseWriter, status int, result any, err error) {
 		var fields Fields
+		var used InUse
 		var launch process.LaunchError
 		switch {
 		case err == nil:
@@ -24,6 +25,8 @@ func Register(r chi.Router, m *Manager, logger *slog.Logger) {
 			}
 		case errors.As(err, &launch):
 			httpapi.Error(w, 422, "launch_failed", err.Error(), nil)
+		case errors.As(err, &used):
+			httpapi.Error(w, 409, "service_in_use", err.Error(), nil)
 		case conflict(err):
 			httpapi.Error(w, 409, "process_conflict", err.Error(), nil)
 		case errors.Is(err, process.ErrClosing):

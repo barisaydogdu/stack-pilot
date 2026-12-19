@@ -12,6 +12,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"stackpilot/internal/filesystem"
 	"stackpilot/internal/httpapi"
+	"stackpilot/internal/orchestrator"
 	"stackpilot/internal/server/middleware"
 	"stackpilot/internal/service"
 	"stackpilot/internal/workspace"
@@ -20,11 +21,12 @@ import (
 type Server struct {
 	*http.Server
 	events *sockets
+	Engine *orchestrator.Engine
 }
 
 func (s *Server) StopSubscriptions() { s.events.stopAdmission() }
 
-func (s *Server) CloseEvents(ctx context.Context) error { return s.events.close(ctx) }
+func (s *Server) CloseEvents(ctx context.Context) error { s.Engine.Close(); return s.events.close(ctx) }
 
 func New(port int, logger *slog.Logger, workspaces *workspace.Service, services *service.Manager, roots filesystem.Roots, token string) *Server {
 	r := chi.NewRouter()
@@ -49,13 +51,15 @@ func New(port int, logger *slog.Logger, workspaces *workspace.Service, services 
 		httpapi.Error(w, 405, "method_not_allowed", "Method not allowed", nil)
 	})
 	r.Get("/api/v1/health", func(w http.ResponseWriter, r *http.Request) {
-		httpapi.JSON(w, 200, map[string]string{"status": "ok", "version": "0.4.0", "os": runtime.GOOS})
+		httpapi.JSON(w, 200, map[string]string{"status": "ok", "version": "0.5.0", "os": runtime.GOOS})
 	})
 	sockets := &sockets{services: services, hub: services.Logs().Hub, heartbeat: 15 * time.Second, timeout: 5 * time.Second}
 	r.Get(socketPath, sockets.serve)
 	logRoutes(r, services)
 	projectRoutes(r, roots)
+	engine := orchestrator.New(services)
+	engine.Register(r)
 	service.Register(r, services, logger)
 	r.Mount("/api/v1/workspaces", workspace.Routes(workspaces, logger))
-	return &Server{&http.Server{Addr: fmt.Sprintf("127.0.0.1:%d", port), Handler: r, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 3 * time.Minute, IdleTimeout: 60 * time.Second}, sockets}
+	return &Server{&http.Server{Addr: fmt.Sprintf("127.0.0.1:%d", port), Handler: r, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 3 * time.Minute, IdleTimeout: 60 * time.Second}, sockets, engine}
 }

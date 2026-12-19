@@ -386,3 +386,87 @@ describe("Runtime", () => {
     expect(button("Start All")).toBeDisabled();
   });
 });
+
+describe("Readiness and dependencies", () => {
+  function withGraph(health: string) {
+    const external: Service = {
+      ...app,
+      id: "outside",
+      execution_mode: "external",
+      name: "Dev cache",
+      endpoints: [
+        {
+          id: "socket",
+          host: "127.0.0.1",
+          port: 6380,
+          protocol: "redis",
+          is_primary: true,
+          path: "",
+          name: "RESP",
+        },
+      ],
+    };
+    vi.mocked(services.list).mockResolvedValue([app, external]);
+    vi.mocked(runtime.list).mockResolvedValue([
+      running,
+      {
+        ...idle,
+        service_id: "outside",
+        state: "unknown",
+        ownership: "external",
+      },
+    ]);
+    const graph = {
+      checks: { socket: { id: "ping", type: "redis", enabled: true } },
+      dependencies: [
+        {
+          id: "link",
+          source_service_id: app.id,
+          target_service_id: external.id,
+          target_endpoint_id: "socket",
+          startup_condition: "ready",
+          enabled: true,
+          relationship_type: "required",
+          startup_timeout_ms: 30000,
+          auto_start: false,
+        },
+      ],
+    };
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+      const path = String(url);
+      return Response.json(
+        path.endsWith("/graph")
+          ? graph
+          : path.endsWith("/health")
+            ? { socket: { state: health } }
+            : [],
+      );
+    });
+    return setup();
+  }
+  it("separates dependency degradation from a running process", async () => {
+    const user = withGraph("unhealthy");
+    await user.click(
+      await screen.findByRole("button", { name: "Degraded · 0/1 ready" }),
+    );
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByRole("combobox", { name: "Relationship" })).toHaveValue(
+      "required",
+    );
+    expect(dialog.getByRole("checkbox", { name: /Auto-start/ })).toBeDisabled();
+    expect(
+      dialog.getByRole("combobox", { name: "Startup condition" }),
+    ).toHaveValue("ready");
+    expect(dialog.queryByRole("checkbox", { name: /Main API/ })).toBeNull();
+  });
+  it("opens the protocol check from a health cell", async () => {
+    const user = withGraph("healthy");
+    await screen.findByText("1/1 ready");
+    await user.click(button("healthy"));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveTextContent("Redis / Valkey PING");
+    expect(
+      within(dialog).getByRole("button", { name: "Test Connection" }),
+    ).toBeEnabled();
+  });
+});

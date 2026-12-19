@@ -1,6 +1,6 @@
 # Project progress
 
-Phase 4 is complete as of 2026-12-17. StackPilot 0.4.0 runs locally on Linux. Phase 5 remains planned.
+Phase 5 is implemented as of 2026-12-17. StackPilot 0.5.0 runs locally on Linux. Phase 6 remains planned.
 
 ## Delivered
 
@@ -14,6 +14,59 @@ Phase 4 is complete as of 2026-12-17. StackPilot 0.4.0 runs locally on Linux. Ph
 - Phase 3 adds authenticated and explicitly approved native execution, per-service reservations, Linux process groups and child reaping. The UI polls runtime, shows bounded diagnostics and supports individual, selected and workspace actions. See [process management](docs/process-management.md).
 
 - Phase 4 adds authenticated [real-time events](docs/realtime-events.md) and [centralized logs](docs/log-management.md). This supersedes Phase 3 polling and raw diagnostic buffers. No migration or logging infrastructure is required.
+
+- Phase 5 adds the [dependency engine](docs/dependency-engine.md), [health checks](docs/health-checks.md) and [orchestration](docs/orchestration.md) above the existing native manager.
+
+## Phase 5 acceptance
+
+- [x] Workspace management, service configuration, native commands, WebSocket synchronization and the real-time log viewer passed regression coverage.
+- [x] Migration 004 upgrades existing trusted services and their endpoints. Workspace duplication remaps links and checks. Referenced service and endpoint deletion returns a conflict.
+- [x] Add, edit, disable and remove relationships. Required links gate startup, optional failures warn, and informational links remain outside startup. Blocking cycles return complete names and IDs.
+- [x] Recursive multi-root plans order prerequisites, reuse managed processes, bound parallel launches and deduplicate shared work. Existing command review still applies.
+- [x] External checks resume waiting consumers without process adoption. HTTP, TCP, gRPC, WebSocket, PostgreSQL, Redis, Valkey and AMQP probes use real network operations.
+- [x] Required failures block the affected path while independent branches proceed. Health, readiness, operation progress and runtime are separate.
+- [x] Preview, Start Only, Start with Dependencies, selected and workspace actions, checked restart, Stop with Unused Dependencies and Stop with Dependents are available. Shared and manual processes are protected.
+- [x] Cancellation, explicit cleanup, retry and failure inspection use the existing event stream, runtime API and log dock. Retained history survives browser refresh.
+- [x] Go, race, frontend, Chrome, lint and production builds verified. Benchmark measurements and limits are recorded below. Container and debugger lifecycles remain outside this phase.
+
+## Phase 5 verification
+
+Starting commit 9092101 on origin/development, Linux amd64, Go 1.26.3, Node.js 24 and installed Chrome. All service and infrastructure fixtures used disposable storage. See [testing instructions](docs/testing.md).
+
+| Check | Result |
+| --- | --- |
+| Baseline | Existing Go suite, 28 Vitest cases and eight Chrome scenarios passed with loopback access. |
+| make setup and make dev | Installed dependencies. npm warned about the esbuild postinstall script. The isolated development session on port 19478 logged startup and shutdown on SIGINT. The timeout wrapper exited 124. |
+| make test, go test -race -count=1 ./... | 30 Vitest tests passed. The uncached Go race run reported 66 passes and no race with a temporarily extracted GCC 15 compiler. Disposable server subtests are opt-in and were run separately. |
+| make lint and make build | go vet, ESLint, TypeScript and production builds passed. Rollup removed two misplaced annotations in Zod comments. |
+| make e2e | Ten Chrome scenarios passed including two Phase 5 flows. Reviewed 1366×768, 1440×900 and 1920×1080 with the existing log dock. |
+| Disposable protocols | PostgreSQL 18, Redis 8, Valkey 9 and RabbitMQ 4 opened authenticated loopback connections and rejected invalid credentials. No system services or Docker were used. |
+
+The browser fixture registered eight services. A delayed shared HTTP target started once. Two APIs waited for it while another waited for the independently started external HTTP listener. The frontend launched after the required APIs. A failed optional logger produced a warning. An unrelated application stayed idle until explicitly requested. The test also observed a required timeout and retry, shared shutdown, rejected cycle, cancellation cleanup, log filtering and reload. The second flow measured HTTP failure and success from the configuration drawer and exercised link editing and Start Only.
+
+### Graph and planning benchmarks
+
+Single run on an Intel Core i7-9750H with 12 logical CPUs. Inputs are built before timing. Resolution and ordering use a chain with a shared final prerequisite. Cycle detection closes that chain. Multi-root traversal starts at half the nodes. Planning uses a fan-in of local roots sharing a single target. These timings exclude SQLite, filesystem inspection, process launch, networking and browser work.
+
+| Workload | Services | ns/op | B/op | allocs/op |
+| --- | ---: | ---: | ---: | ---: |
+| Resolve | 10 | 2,887 | 1,208 | 14 |
+| Resolve | 100 | 28,719 | 13,208 | 110 |
+| Resolve | 1,000 | 230,507 | 172,872 | 1,021 |
+| Order | 10 | 2,890 | 1,448 | 13 |
+| Order | 100 | 28,863 | 15,624 | 25 |
+| Order | 1,000 | 307,216 | 179,129 | 42 |
+| Cycle | 10 | 3,216 | 1,976 | 16 |
+| Cycle | 100 | 26,576 | 17,464 | 27 |
+| Cycle | 1,000 | 231,336 | 195,560 | 44 |
+| Multi-root shared | 10 | 2,078 | 1,336 | 12 |
+| Multi-root shared | 100 | 27,836 | 13,832 | 38 |
+| Multi-root shared | 1,000 | 221,305 | 194,106 | 388 |
+| Startup plan | 10 | 20,204 | 21,032 | 53 |
+| Startup plan | 100 | 240,607 | 200,984 | 271 |
+| Startup plan | 1,000 | 2,085,373 | 2,449,235 | 2,138 |
+
+Operation history is bounded and volatile. A plan can remain open while collecting optional warnings. The graph supports one check per endpoint. Network targets are limited to loopback and explicitly approved private IPs. The protocol integrations used plaintext loopback with private fixture credentials. TLS deployments, private LAN access, real IDE sessions, Fedora, other browser engines and long-running load were not exercised. The external listener models IDE ownership without launching an IDE.
 
 ## Phase 4 acceptance
 
@@ -99,4 +152,4 @@ Project detection is bounded and heuristic. Discovery never executes Make or pac
 
 Linux foreground commands are supported. Escaped groups, hard backend crashes, kernel tasks stuck in I/O and arbitrary secrets in application output remain limitations. No guarantee is made for other distributions, browsers, detached daemons or unusual process supervisors. A running command has no readiness guarantee.
 
-The next milestone is [Phase 5](ROADMAP.md), dependencies and readiness. The event hub can carry future operation and readiness changes separately from process status.
+The next milestone is [Phase 6](ROADMAP.md), container infrastructure. No Docker or Compose lifecycle runs in Phase 5.

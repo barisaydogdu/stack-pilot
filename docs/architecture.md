@@ -133,8 +133,13 @@ See [queue ownership and shutdown](realtime-events.md) and [retention, cursors a
 
 For example, Main API can run as one native Go process with HTTP API at localhost:8080, gRPC at localhost:50051, WebSocket at localhost:8090 and HTTP Metrics at localhost:9090. A running process may have an unavailable gRPC endpoint. A worker can have no listening socket.
 
-## Planned startup and probe matrix
+## Phase 5 orchestration
 
-A source selects a target service and endpoint, protocol, connection configuration, environment mapping, requirement, startup condition and readiness timeout. Keep the communication graph separate. Only required links with blocking conditions enter the startup graph, with the prerequisite scheduled before the dependent. If A waits on B and B calls A without a gate, start B first. If both require the other ready, report the cycle. Optional links never block. Surface their failures as warnings or degraded health.
+The composition root attaches an orchestrator to the authenticated Chi router and wires explicit lifecycle admission and atomic link persistence into the existing service manager. The manager still delegates native lifecycle calls to the sole process registry. The application stops orchestration and monitoring before native shutdown. Migration 004 stores relationships and per-endpoint checks. Plans, execution claims, samples and operations live in memory.
 
-Phase 5 probes include HTTP health endpoints, TCP connectivity, the gRPC Health Checking Protocol, WebSocket handshake, PostgreSQL `SELECT 1`, Redis and Valkey `PING`, RabbitMQ AMQP connection and channel checks, process existence, worker heartbeat and custom checks. Phase 6 adds Docker health status. Configure checks explicitly without assuming HTTP. Phase 7 observes external endpoints, waits for readiness and releases dependents. Only owned processes receive lifecycle commands.
+- [Dependency engine](dependency-engine.md) covers graph direction, validation, copies, HTTP resources and DFS postorder.
+- [Orchestration](orchestration.md) covers scheduling, command review, per-execution claims, partial startup, reverse shutdown and operation routes.
+- [Probe matrix](health-checks.md) covers process gates, HTTP, TCP, gRPC, WebSocket, PostgreSQL, Redis, Valkey and RabbitMQ. A worker can use Running without a health check.
+- [Real-time events](realtime-events.md) covers cache invalidation and reconnect. The dashboard uses the existing log dock and service drawer.
+
+Container ownership, IDE launching, profiles, environment mappings and an interactive graph remain future phases.
