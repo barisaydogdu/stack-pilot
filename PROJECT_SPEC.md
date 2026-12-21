@@ -38,17 +38,18 @@ Persist [typed dependency relationships](docs/dependency-engine.md) and [health 
 
 Register existing containers of an optional local Docker Engine as services. Bind each registration to the engine and full container ID. Observe state, Docker health, published ports and logs. Keep Monitor Only as the default and require separate permission for lifecycle, automatic startup and automatic shutdown. Combine containers and native services in one plan. Preserve containers that are shared, manually started or not verifiably started by StackPilot. Report an unreachable engine and a missing container as distinct states. See [Docker integration](docs/docker-integration.md).
 
-## Planned product, phases 7–12
+## Implemented in Phase 7
 
-- One owned Go process can serve HTTP, gRPC and WebSocket together. Extend the existing per-endpoint checks with connection settings and environment mappings.
-- Model gRPC clients, RabbitMQ publishers, Redis clients, PostgreSQL clients and WebSocket clients as connection configurations on relationships. Only a standalone executable merits its own managed service. Servers can run independently.
-- A relationship specifies source service, target service, target endpoint, protocol, required or optional status, startup condition, connection configuration, environment variable mapping and readiness timeout. Separate communication from startup gates. Recursively resolve and share dependencies, reject cycles among blocking edges, start independent branches concurrently and wait for required conditions. Optional failures may degrade health or produce warnings while allowing startup.
-- Keep runtime and health independent. See [architecture](docs/architecture.md) for the probe matrix.
-- Manage PostgreSQL, MySQL, MongoDB, Redis, Valkey, RabbitMQ, Kafka, MinIO, Nginx and custom infrastructure via native processes, existing Docker containers or externally managed dependencies.
-- Extend external endpoint observation with IDE workflows and launch Go through Delve for debugger attachment.
-- Manage environment variables and development profiles, import and export portable YAML, visualize relationships with React Flow, inspect CPU, memory, uptime, ports, process and Git information. Mix local, remote and HTTP mock services.
-- Provide a CLI for workspace and service operations with the same validation and lifecycle rules, a distributable executable with embedded assets, a demo microservice workspace, CI and release documentation. No demo data in normal user storage.
+Resolve one [environment](docs/environment-management.md) per native launch from the allowed system environment, workspace variables, ordered environment files, service variables, profile variables, profile service overrides and runtime overrides. Explain the winning source, detect missing and circular values and keep secrets outside SQLite. [Development profiles](docs/development-profiles.md) select root services, override participation, mode, startup condition and variables, and switch through an impact preview that restarts only affected services. [Portable YAML](docs/workspace-configuration.md) recreates a workspace without secrets, approvals or container permissions.
 
-## Optional future enhancements
+## Planned product, phases 8–12
 
-Docker Compose project management, image management and container creation are not implemented and have no assigned phase.
+- Phase 8 mixes local services with explicitly configured remote endpoints. It extends the existing resolver with service endpoint references. A relationship keeps its source, target endpoint, type and startup condition.
+- Phase 9 visualizes the dependency model interactively.
+- Phase 10 adds resource, network port and Git monitoring.
+- Phase 11 adds a workspace scanner, explicit lifecycle commands and startup reports.
+- Phase 12 provides a CLI with the same validation and lifecycle rules, a distributable executable with embedded assets, Linux packages, CI and release documentation. No demo data in normal user storage.
+
+## Outside the roadmap
+
+Dedicated GoLand integration, Delve management, an HTTP mock server, Docker image, volume and network management and full Docker Compose administration are not planned. The External mode remains the supported way to run a service from an IDE or terminal.

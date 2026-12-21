@@ -21,6 +21,10 @@ import { Detail } from "../pages/Detail";
 
 import { useRealtime } from "../features/realtime/client";
 const LogsPage = lazy(() => import("../features/logs/LogsPage"));
+const EnvironmentPage = lazy(
+  () => import("../features/environment/EnvironmentPage"),
+);
+const ProfilesPage = lazy(() => import("../features/profiles/ProfilesPage"));
 const WorkspaceDialog = lazy(() => import("../features/workspaces/dialog"));
 
 export function App() {
@@ -56,6 +60,14 @@ export function App() {
                 <Route
                   path="/workspaces/:id/logs"
                   element={<LogsPage key={id} workspace={id} />}
+                />
+                <Route
+                  path="/workspaces/:id/environment"
+                  element={<EnvironmentPage key={id} id={id} />}
+                />
+                <Route
+                  path="/workspaces/:id/profiles"
+                  element={<ProfilesPage key={id} id={id} />}
                 />
                 <Route path="/logs" element={<LogsPage workspace="" />} />
                 <Route path="/settings" element={<Settings prefs={prefs} />} />

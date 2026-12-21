@@ -32,7 +32,7 @@ Treat every command, script and project as code running with your full user perm
 
 Migration 003 makes existing, new and copied configurations untrusted. A review applies to the saved service version. A SQLite trigger revokes approval when the executable, ordered arguments, working directory or mode changes. Editing a name or disabling a service preserves the approval. A saved edit leaves the active process alone. **Restart required** compares its launch snapshot to the latest command. Review the changes before replacing it. Approval does not verify file contents, changes in PATH, repository updates or transitive scripts. Review projects again after changes outside StackPilot.
 
-The backend reopens the configured directory through the permitted roots and rejects changed canonical paths. A directory descriptor pins the child working directory through chdir. Go resolves bare programs on the backend PATH. Paths such as `./gradlew` resolve from the service directory. The command inherits the backend environment with the project's PWD. Shell startup files are never sourced. Use an absolute program path or launch StackPilot from a prepared terminal if a desktop launcher lacks a version manager's PATH. Environment references remain paths only. Makefiles and project scripts can load their own files and can change the project just as they can in a terminal.
+The backend reopens the configured directory through the permitted roots and rejects changed canonical paths. A directory descriptor pins the child working directory through chdir. Bare programs are resolved on the PATH of the [service environment](environment-management.md), which starts from the backend PATH. Paths such as `./gradlew` resolve from the service directory. The command receives its resolved environment with the project's PWD. Shell startup files are never sourced. Use an absolute program path or launch StackPilot from a prepared terminal if a desktop launcher lacks a version manager's PATH. Makefiles and project scripts can load their own files and can change the project just as they can in a terminal.
 
 ## Ownership and concurrency
 
@@ -79,3 +79,9 @@ The backend closes WebSocket admission before stopping managed groups. Output an
 Planned actions and direct controls share the same reservation, command reload, approval and process-group code. A changed saved version cannot replace a reviewed command during reservation. STACKPILOT_HEALTH_ variables are reserved for backend probes and excluded from child environments. A successful endpoint probe has no effect on PID ownership.
 
 Use Start Only to deliberately bypass startup gates. Use Restart with Dependency Checks to revalidate prerequisites before replacing a process. The operation layer can request stop through the service manager. Only the existing process monitors signal Linux groups. Conflicting stops during an active plan return 409. The older synchronous HTTP batch routes remain available for independent lifecycle work. See [claims and cancellation](orchestration.md).
+
+## Phase 7 environment
+
+Each launch receives a new environment list resolved by the [environment manager](environment-management.md). It replaces plain inheritance of the backend environment. The list is sorted and has no duplicate keys. PWD is the service directory. All `STACKPILOT_` variables are withheld.
+
+Bare program names are looked up on the PATH of the resolved environment. Resolution finishes before a process is created, so a missing required variable never leaves a partial launch. The run keeps in-memory fingerprints of its values to explain **Restart required**.

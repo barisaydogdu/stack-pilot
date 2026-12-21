@@ -6,19 +6,23 @@ Each checkbox is a phase acceptance gate. Future items describe planned behavior
 - [x] **2. Service configuration** — Browse permitted directories, detect projects and persist Local and External service configurations. Support independent categories, project types, commands, ordered file references and zero or more named endpoints. Verify dashboard counts, search, editing, copying, removal, migration, restart persistence and file safety. See [test results](PROGRESS.md).
 - [x] **3. Native processes** — Start, stop and restart an explicitly selected local service with its saved executable, ordered arguments and working directory. Recheck directories and ownership. Track process groups, children and exits, implement graceful shutdown and handle launch failures. One process lifecycle covers all endpoints. Verify external processes remain untouched. Keep runtime separate from enabled state and health. Confirm trust, bulk operations, diagnostics and workspace polling against the [acceptance results](PROGRESS.md).
 - [x] **4. Live status and logs** — Stream authenticated runtime events and actual process output. Bound retention and delivery, inspect workspace and global logs, correlate IDs, filter and export retained data. Verify concurrent services, reconnect, fallback, slow subscribers and cleanup in [progress](PROGRESS.md).
-- [x] **5. Dependencies and readiness** — Persist typed links and endpoint checks, detect blocking cycles, resolve multi-root plans, start independent trusted branches, check external infrastructure, monitor health and protect shared processes. Verify cancellation, retry, partial startup and ordered stops in [progress](PROGRESS.md). Connection-to-environment mappings belong to Phase 8.
+- [x] **5. Dependencies and readiness** — Persist typed links and endpoint checks, detect blocking cycles, resolve multi-root plans, start independent trusted branches, check external infrastructure, monitor health and protect shared processes. Verify cancellation, retry, partial startup and ordered stops in [progress](PROGRESS.md).
 - [x] **6. Existing Docker containers** — Discover and register existing local containers, control explicitly managed ones, combine them with native services in one plan, protect shared and pre-existing containers, and integrate ports, Docker health, events and logs. StackPilot still runs without Docker. Verified with a fake engine behind the real SDK. The opt-in test against a real engine has not been run. See [progress](PROGRESS.md) and [Docker integration](docs/docker-integration.md).
-- [ ] **7. External and debug modes** — Build IDE workflows on the external ownership and endpoint observation delivered in Phase 5. Launch Go through Delve and verify IDE attachment.
-- [ ] **8. Environments and portability** — Resolve connection mappings into development profiles, manage variables and round-trip portable YAML including endpoint and dependency configuration.
-- [ ] **9. Architecture view** — Navigate an interactive React Flow graph distinguishing communication, startup gates, endpoint selection and optional links.
-- [ ] **10. Monitoring** — Inspect CPU, memory, uptime, processes, port usage and Git repository information against real local state.
-- [ ] **11. Hybrid development** — Run a workspace combining local services, remote endpoints and HTTP mocks with correct readiness and ownership.
-- [ ] **12. Distribution** — Verify CLI behavior, an executable with embedded frontend, opt-in demo microservices, CI, documentation and release artifacts on target Linux distributions.
+- [x] **7. Environments and development profiles** — Manage workspace, service and profile variables, ordered environment files, interpolation and secret references with one documented precedence. Create profiles that select root services, override configuration and switch with an impact preview. Restart only affected services. Round-trip portable YAML without secrets or command approval.
+- [ ] **8. Hybrid local and remote execution** — Combine local services with explicitly configured remote endpoints. Resolve service endpoint references inside the existing environment resolver.
+- [ ] **9. Architecture view** — Navigate an interactive graph distinguishing communication, startup gates, endpoint selection and optional links.
+- [ ] **10. Monitoring** — Inspect CPU, memory, uptime, processes, network port usage and Git repository information against real local state.
+- [ ] **11. Workspace scanner and lifecycle** — Scan workspaces for projects, run explicit lifecycle commands and report startup results.
+- [ ] **12. CLI and distribution** — Verify CLI behavior, an executable with embedded frontend, Linux packages, CI, documentation and an open-source release.
 
-## Optional future enhancements
+## Removed from the active roadmap
 
-Not implemented and not assigned to a phase.
+The roadmap was revised at the start of Phase 7. These items are not planned.
 
-- Docker Compose project lifecycle
-- Docker image management
-- Container creation and templates
+- Dedicated GoLand integration
+- Delve debugger management
+- HTTP mock server
+- Docker image, volume and network management
+- Full Docker Compose administration
+
+The External execution mode stays. A developer can still launch a service from an IDE or terminal and let StackPilot observe its endpoints. Working features are not removed because their area lost priority.

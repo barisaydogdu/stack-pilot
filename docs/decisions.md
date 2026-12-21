@@ -57,3 +57,19 @@
 - Return a fixed set of container fields and fixed error messages. Inspection data contains secrets and is discarded immediately.
 - Test with a fake engine on a private Unix socket. The real SDK, HTTP framing and reconnect logic are exercised without touching developer containers. A real engine test is opt-in, creates one labelled container and removes only that ID.
 - Leave Compose lifecycle, image management and container creation outside the numbered phases.
+
+## Phase 7
+
+- Revise the roadmap. Remove dedicated GoLand, Delve, mock server, Docker image, volume and network management and full Compose administration. Keep External mode, which already covers services launched from an IDE.
+- Apply precedence before interpolation. One documented order gives one answer, and a reference always sees the final value. A self reference reads the next lower source, because extending PATH is common.
+- Support a small expression syntax without a shell. Command substitution in configuration would turn an imported file into code execution.
+- Keep referencing and importing an environment file separate. StackPilot never writes the developer's file.
+- Treat an undefined reference in a file as a warning. The application's own loader may define that name.
+- Use `github.com/zalando/go-keyring` for the freedesktop Secret Service. It is pure Go over D-Bus. No custom encryption and no plain text fallback. Tests use a memory backend and never open the developer's keyring.
+- Report hidden host variables only as a count. Their names can reveal private tools and projects.
+- Compare resolved results through keyed in-memory fingerprints. Comparing timestamps would mark every service after a workspace edit.
+- Store profiles as differences. Copying services into profiles would create two versions of one service.
+- Separate selected from applied. Looking at a profile must not change processes. The applied profile shapes every launch, so a single restart cannot silently return to other values.
+- Preserve manually started services and container policies during a transition. Do not roll back. Finished branches stay useful, and a retry handles the rest.
+- Use `go.yaml.in/yaml/v3`, the maintained continuation of the YAML module. Reject aliases and unknown fields, and walk the node tree with limits before decoding.
+- Preview an import by running it in a transaction and rolling back, so preview and import cannot disagree. Always create a new workspace instead of merging.

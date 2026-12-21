@@ -88,7 +88,7 @@ func (s *sockets) parse(ctx context.Context, raw []byte) (subscriptionRequest, e
 	}
 	for _, kind := range c.Events {
 		switch kind {
-		case "service.status.changed", "service.configuration.changed", "service.log", "operation.started", "operation.progress", "operation.completed", "operation.failed", "logs.dropped", "docker.availability.changed", "docker.container.updated", "docker.container.missing", "docker.container.renamed", "docker.health.changed", "health.configuration.changed", "health.changed", "dependency.changed", "orchestration.started", "orchestration.progress", "orchestration.step.changed", "orchestration.completed", "orchestration.failed", "orchestration.cancelled":
+		case "service.status.changed", "service.configuration.changed", "service.log", "operation.started", "operation.progress", "operation.completed", "operation.failed", "logs.dropped", "docker.availability.changed", "docker.container.updated", "docker.container.missing", "docker.container.renamed", "docker.health.changed", "health.configuration.changed", "health.changed", "dependency.changed", "orchestration.started", "orchestration.progress", "orchestration.step.changed", "orchestration.completed", "orchestration.failed", "orchestration.cancelled", "environment.updated", "service.restart.required", "profile.created", "profile.updated", "profile.deleted", "profile.selected", "profile.applied", "profile.application.failed":
 			f.Types[kind] = true
 		default:
 			return c, f, false

@@ -40,6 +40,12 @@ export type Runtime = {
   last_exit_signal: string | null;
   last_error: string | null;
   restart_required: boolean;
+  changed_keys?: string[];
+  configuration_state?:
+    | "up_to_date"
+    | "restart_required"
+    | "missing_configuration"
+    | "file_unavailable";
   stop_requested: boolean;
   forced: boolean;
   stdout?: string;

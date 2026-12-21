@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   ArrowUpDown,
@@ -11,6 +11,7 @@ import {
   Clock3,
   Unplug,
   Check,
+  FileInput,
 } from "lucide-react";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import type { Workspace } from "../types/workspace";
@@ -25,6 +26,9 @@ import {
 } from "../features/workspaces/actions";
 import { date, ago } from "../lib/utils";
 
+const ImportWorkspace = lazy(
+  () => import("../features/portable/ImportWorkspace"),
+);
 const orders = {
   recent: "Recent",
   name: "Name A–Z",
@@ -288,6 +292,7 @@ export function Workspaces({ prefs }: { prefs: Preferences }) {
   const [params] = useSearchParams();
   const search = params.get("search") || "";
   const [order, set] = useState<Order>("recent");
+  const [importing, setImporting] = useState(false);
   const { data, isPending, isError, refetch } = useWorkspaces(search, order);
   return (
     <>
@@ -297,6 +302,10 @@ export function Workspaces({ prefs }: { prefs: Preferences }) {
           <p>Manage your local development environments.</p>
         </div>
         <div className="tools">
+          <Button variant="outline" onClick={() => setImporting(true)}>
+            <FileInput size={15} />
+            Import
+          </Button>
           <Sort order={order} set={set} />
           <ViewSwitcher prefs={prefs} />
         </div>
@@ -317,6 +326,11 @@ export function Workspaces({ prefs }: { prefs: Preferences }) {
             <WorkspaceCard key={w.id} item={w} />
           ))}
         </div>
+      )}
+      {importing && (
+        <Suspense fallback={null}>
+          <ImportWorkspace close={() => setImporting(false)} />
+        </Suspense>
       )}
     </>
   );

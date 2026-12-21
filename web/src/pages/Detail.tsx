@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useLocation, useParams } from "react-router-dom";
 import {
   Plus,
   Pencil,
@@ -8,6 +8,7 @@ import {
   Clock3,
   Pin,
   CalendarDays,
+  Download,
 } from "lucide-react";
 import { Button } from "../components/ui/button";
 import {
@@ -21,7 +22,10 @@ import {
 } from "../features/workspaces/actions";
 import { date } from "../lib/utils";
 import { api, ApiError } from "../services/api";
+import { ExportDialog } from "../features/portable/ExportDialog";
+import { ProfileBar } from "../features/profiles/ProfileBar";
 import { Dashboard } from "../features/services/Dashboard";
+import "../features/environment/environment.css";
 import { EmptyState } from "./Workspaces";
 
 export function Detail() {
@@ -29,7 +33,9 @@ export function Detail() {
   const { data: item, isPending, error, refetch } = useWorkspace(id);
   const { show, notify } = useActions();
   const [adding, setAdding] = useState(false);
-  const [settings, setSettings] = useState(false);
+  const requested = useLocation().state as { settings?: boolean } | null;
+  const [settings, setSettings] = useState(!!requested?.settings);
+  const [exporting, setExporting] = useState(false);
   const [dock, setDock] = useState<HTMLDivElement | null>(null);
   const opened = useRef("");
   const { mutate: open } = useWorkspaceMutation(api.open);
@@ -62,6 +68,7 @@ export function Detail() {
             </h1>
             <p>{item.description || "No description"}</p>
           </div>
+          <ProfileBar workspace={id} />
           <div className="tools">
             <Button variant="outline" onClick={edit}>
               <Pencil />
@@ -83,6 +90,8 @@ export function Detail() {
           <button aria-pressed={!settings} onClick={() => setSettings(false)}>
             Overview
           </button>
+          <Link to={"/workspaces/" + id + "/environment"}>Environment</Link>
+          <Link to={"/workspaces/" + id + "/profiles"}>Profiles</Link>
           <button aria-pressed={settings} onClick={() => setSettings(true)}>
             Settings
           </button>
@@ -96,6 +105,13 @@ export function Detail() {
                 <span>Edit name, directory and appearance</span>
                 <Button variant="outline" onClick={edit}>
                   Edit Workspace
+                </Button>
+              </div>
+              <div>
+                <span>Export services, environment and profiles as YAML</span>
+                <Button variant="outline" onClick={() => setExporting(true)}>
+                  <Download />
+                  Export
                 </Button>
               </div>
               <div>
@@ -144,6 +160,12 @@ export function Detail() {
         )}
       </div>
       <div ref={setDock} className="log-dock" />
+      {exporting && (
+        <ExportDialog
+          path={"workspaces/" + id + "/export"}
+          close={() => setExporting(false)}
+        />
+      )}
     </div>
   );
 }

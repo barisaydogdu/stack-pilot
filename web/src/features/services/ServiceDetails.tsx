@@ -2,6 +2,7 @@ import { useState } from "react";
 import { FlowActions } from "../orchestration/Operations";
 import { Checks } from "../orchestration/Checks";
 import { Dependencies } from "../orchestration/Dependencies";
+import { ServiceEnvironment } from "../environment/ServiceEnvironment";
 import { RuntimeDetails } from "./RuntimeControls";
 import { ContainerDetails } from "./ContainerDetails";
 import type { Controls } from "./runtime";
@@ -22,6 +23,7 @@ import {
   ExternalLink,
   Network,
   Container,
+  Variable,
 } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import { date } from "../../lib/utils";
@@ -40,6 +42,7 @@ import {
 import type { Column } from "./Dashboard";
 
 export type Action =
+  | "environment"
   | "dependencies"
   | "health"
   | "logs"
@@ -48,6 +51,12 @@ export type Action =
   | "remove"
   | "duplicate"
   | "toggle";
+const tabs = {
+  view: "Details",
+  environment: "Environment",
+  dependencies: "Dependencies",
+  health: "Health Checks",
+};
 export type Run = (action: Action, item: Service) => void;
 export const status = (s: Service) =>
   s.directory_missing
@@ -158,6 +167,10 @@ export function Actions({ item, run }: { item: Service; run: Run }) {
             <SquareTerminal />
             View Logs
           </Menu.Item>
+          <Menu.Item onSelect={() => run("environment", item)}>
+            <Variable />
+            Environment
+          </Menu.Item>
           <FlowActions item={item} run={run} />
           <Menu.Item onSelect={() => run("edit", item)}>
             <Pencil />
@@ -220,17 +233,21 @@ export function Drawer({
           <h2>{s.name}</h2>
         </div>
         <div className="flow-tabs">
-          {(["view", "dependencies", "health"] as const).map((k) => (
-            <button key={k} aria-pressed={tab === k} onClick={() => select(k)}>
-              {k === "view"
-                ? "Details"
-                : k === "health"
-                  ? "Health Checks"
-                  : "Dependencies"}
-            </button>
-          ))}
+          {(["view", "environment", "dependencies", "health"] as const).map(
+            (k) => (
+              <button
+                key={k}
+                aria-pressed={tab === k}
+                onClick={() => select(k)}
+              >
+                {tabs[k]}
+              </button>
+            ),
+          )}
         </div>
-        {tab === "health" ? (
+        {tab === "environment" ? (
+          <ServiceEnvironment item={s} />
+        ) : tab === "health" ? (
           <Checks item={s} />
         ) : tab === "dependencies" ? (
           <Dependencies item={s} />
@@ -308,6 +325,7 @@ export function Drawer({
                     s.environment_references.map((f) => (
                       <div className="sp-row justify-between" key={f.id}>
                         <code>{f.path}</code>
+                        {f.required && "Required · "}
                         {f.exists ? "Exists" : "Missing"}
                       </div>
                     ))

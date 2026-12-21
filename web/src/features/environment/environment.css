@@ -1,0 +1,159 @@
+.variables {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+}
+.variables > * {
+  max-width: 100%;
+}
+.variable-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  min-width: 0;
+  border-bottom: 1px solid var(--border);
+}
+.variable-line > code:first-child,
+.variable-line > .sp-check {
+  flex: 0 1 42%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.variable-line > code + code,
+.variable-line > .sp-check + code {
+  flex: 1 1 0;
+  min-width: 60px;
+  color: var(--secondary);
+}
+.variable-line > small,
+.variable-line > button {
+  flex: none;
+}
+.variable-line > small.grow {
+  flex: 1 1 0;
+  white-space: normal;
+}
+.sp-modal .variable-line > select {
+  width: auto;
+  flex: 0 0 170px;
+  padding: 4px 6px;
+}
+.muted {
+  opacity: 0.62;
+}
+.sp-warning.blocking {
+  border-left-color: var(--error);
+}
+.sp-modal.stacked {
+  z-index: 26;
+  width: min(560px, 94vw);
+}
+.sp-overlay:has(+ .stacked) {
+  z-index: 25;
+}
+.environment-page {
+  display: grid;
+  gap: 12px;
+}
+.environment-page .service-toolbar {
+  margin-bottom: 0;
+}
+.environment-page .environment-actions .primary {
+  height: 34px;
+}
+.tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  line-height: 18px;
+}
+.variables-table table {
+  table-layout: fixed;
+}
+.variables-table table .col-key {
+  width: 25%;
+}
+.variables-table table .col-value {
+  width: 30%;
+}
+.variables-table table .col-label {
+  width: 15%;
+}
+.variables-table table .col-actions {
+  width: 176px;
+}
+.variables-table td {
+  height: 42px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.variables-table table td > code {
+  max-width: 100%;
+}
+.variables-table .value {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  padding: 4px 6px;
+  margin-left: -6px;
+  border-radius: 6px;
+  text-align: left;
+}
+.variables-table .value:hover {
+  background: var(--raised);
+}
+.variables-table form input {
+  width: 100%;
+  background: var(--bg);
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  padding: 4px 6px;
+}
+.variables-table form small {
+  white-space: normal;
+}
+.variables-table td .sp-row {
+  gap: 2px;
+}
+.variables-table td .sp-row button {
+  width: 28px;
+  height: 30px;
+}
+.variables-table tbody tr {
+  cursor: default;
+}
+.variable-state.missing,
+.variable-state.unresolved {
+  color: var(--error);
+}
+.variable-state.ok {
+  color: var(--success);
+}
+.inheritance {
+  color: var(--secondary);
+  font-size: 12px;
+}
+.inheritance select {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 5px 8px;
+}
+.tabs a {
+  padding: 9px 2px 12px;
+  color: var(--secondary);
+  font-size: 13px;
+  font-weight: 520;
+  border-bottom: 2px solid transparent;
+}
+.tabs a:hover {
+  color: var(--text);
+}
+.tabs a[aria-current] {
+  color: var(--active);
+  border-color: var(--active);
+}

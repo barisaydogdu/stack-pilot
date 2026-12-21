@@ -2,6 +2,7 @@ package service
 
 import (
 	"errors"
+	"slices"
 	"time"
 )
 
@@ -28,9 +29,10 @@ type Endpoint struct {
 }
 
 type Reference struct {
-	ID     string `json:"id"`
-	Path   string `json:"path"`
-	Exists bool   `json:"exists"`
+	ID       string `json:"id"`
+	Path     string `json:"path"`
+	Required bool   `json:"required"`
+	Exists   bool   `json:"exists"`
 }
 
 type Config struct {
@@ -43,6 +45,7 @@ type Config struct {
 	Executable       string     `json:"executable"`
 	Arguments        []string   `json:"arguments"`
 	EnvironmentFiles []string   `json:"environment_files"`
+	RequiredFiles    []string   `json:"required_environment_files"`
 	Endpoints        []Endpoint `json:"endpoints"`
 	BrowserURL       string     `json:"browser_url"`
 	Tags             []string   `json:"tags"`
@@ -75,6 +78,9 @@ type Service struct {
 	UpdatedAt        time.Time     `json:"updated_at"`
 	DirectoryMissing bool          `json:"directory_missing"`
 	References       []Reference   `json:"environment_references"`
+	// Excluded names the profile that disables this service in an overlay.
+	Excluded string `json:"-"`
+	base     string // execution mode before an overlay
 }
 
 type Changes struct {
@@ -88,6 +94,7 @@ type Changes struct {
 	Executable       *string         `json:"executable"`
 	Arguments        *[]string       `json:"arguments"`
 	EnvironmentFiles *[]string       `json:"environment_files"`
+	RequiredFiles    *[]string       `json:"required_environment_files"`
 	Endpoints        *[]Endpoint     `json:"endpoints"`
 	BrowserURL       *string         `json:"browser_url"`
 	Tags             *[]string       `json:"tags"`
@@ -121,6 +128,11 @@ func (c Changes) apply(s *Config) {
 	}
 	if c.EnvironmentFiles != nil {
 		s.EnvironmentFiles = *c.EnvironmentFiles
+	}
+	if c.RequiredFiles != nil {
+		s.RequiredFiles = *c.RequiredFiles
+	} else if c.EnvironmentFiles != nil {
+		s.RequiredFiles = slices.DeleteFunc(slices.Clone(s.RequiredFiles), func(path string) bool { return !slices.Contains(s.EnvironmentFiles, path) })
 	}
 	if c.Endpoints != nil {
 		s.Endpoints = *c.Endpoints

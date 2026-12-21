@@ -23,6 +23,8 @@ type Config struct {
 	Home                         string
 	ProjectRoots                 []string
 	DockerSockets                []string
+	// Keyring enables the system keyring for persistent secret values.
+	Keyring bool
 }
 
 func Load() (Config, error) {
@@ -80,6 +82,13 @@ func Load() (Config, error) {
 			}
 			*setting.target = n * setting.unit
 		}
+	}
+	switch raw := os.Getenv("STACKPILOT_SECRET_STORE"); raw {
+	case "", "keyring":
+		c.Keyring = true
+	case "session":
+	default:
+		return Config{}, errors.New("STACKPILOT_SECRET_STORE must be keyring or session")
 	}
 	c.DockerSockets = docker.Sockets(os.Getenv("STACKPILOT_DOCKER_SOCKET"), home)
 	return c, nil

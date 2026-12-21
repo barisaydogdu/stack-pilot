@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"stackpilot/internal/dependency"
+	"stackpilot/internal/environment"
 	"stackpilot/internal/health"
 	"stackpilot/internal/process"
 	"stackpilot/internal/service"
@@ -16,12 +17,19 @@ type Snapshot struct {
 	*dependency.Graph
 	Checks   map[string]health.Check `json:"checks"`
 	Revision string                  `json:"revision"`
+
+	config    service.Configuration
+	conflicts map[string]string // unsupported profile combinations by service
 }
 
 type Request struct {
 	Action   string   `json:"action"`
 	IDs      []string `json:"service_ids"`
 	Revision string   `json:"revision,omitempty"`
+	// Profile actions name their profile. An empty ID is the base workspace.
+	Profile string `json:"profile_id,omitempty"`
+	// Manual includes services outside the profile that were started by hand.
+	Manual bool `json:"include_manual,omitempty"`
 }
 
 type Step struct {
@@ -37,11 +45,13 @@ type Step struct {
 	Needs    []dependency.Edge `json:"requires"`
 	Gates    []dependency.Edge `json:"gates"`
 	Problem  string            `json:"problem,omitempty"`
-	State    string            `json:"state"`
-	Message  string            `json:"message,omitempty"`
-	Started  int64             `json:"started_at_ms"`
-	Finished int64             `json:"completed_at_ms"`
-	Attempts int               `json:"attempts"`
+	// Configuration explains an environment problem without any value.
+	Configuration []environment.Problem `json:"configuration,omitempty"`
+	State         string                `json:"state"`
+	Message       string                `json:"message,omitempty"`
+	Started       int64                 `json:"started_at_ms"`
+	Finished      int64                 `json:"completed_at_ms"`
+	Attempts      int                   `json:"attempts"`
 }
 
 type Plan struct {
@@ -52,6 +62,8 @@ type Plan struct {
 	Preserved []Preserved `json:"preserved,omitempty"`
 	all       bool
 	Warnings  []string `json:"warnings"`
+	// Transition summarizes a profile action for review.
+	Transition *Transition `json:"transition,omitempty"`
 }
 
 type view struct {
@@ -60,6 +72,13 @@ type view struct {
 	automatic map[string]string
 	claims    map[string][]string
 	holds     map[string]string
+	// profiled names executions started by a profile operation.
+	profiled map[string]string
+	// drift compares live executions with the planned configuration.
+	drift       map[string]service.Drift
+	environment map[string]*environment.Resolution
+	restart     map[string]bool // running services that a profile action restarts
+	observe     bool            // allow External services as roots
 }
 
 func (s Snapshot) validate() error {
@@ -125,7 +144,7 @@ func plan(s Snapshot, r Request, v view) (Plan, error) {
 	}
 	roots := map[string]bool{}
 	for _, id := range p.IDs {
-		if roots[id] || !lifecycle(s.Nodes[id]) {
+		if roots[id] || !lifecycle(s.Nodes[id]) && !(v.observe && s.Nodes[id].Mode == "external") {
 			return p, errors.New("Select distinct local or Docker services in this workspace")
 		}
 		roots[id] = true
@@ -186,7 +205,7 @@ func plan(s Snapshot, r Request, v view) (Plan, error) {
 			continue
 		}
 		st := Step{ID: id, Name: n.Name, Mode: n.Mode, Root: roots[id], Optional: !required[id], Shared: s.Shared(id), State: "pending", Gates: gates[id], Intent: "check"}
-		if launch[id] {
+		if launch[id] && lifecycle(n) {
 			st.Intent = "start"
 			if v.runtime[id].State == "running" {
 				st.Intent = "reuse"
@@ -195,6 +214,8 @@ func plan(s Snapshot, r Request, v view) (Plan, error) {
 				st.Intent = "restart"
 				impact(&p, s, v, id, roots)
 				warn(&p, s, v, map[string]bool{id: true})
+			} else if v.restart[id] && st.Intent == "reuse" {
+				st.Intent = "restart" // The profile planner reports the impact.
 			}
 			for _, d := range s.Out[id] {
 				if d.Blocking() {
@@ -211,11 +232,27 @@ func plan(s Snapshot, r Request, v view) (Plan, error) {
 					}
 				} else if n.Directory == "" || n.Executable == "" || n.DirectoryMissing {
 					st.Problem = "Check working directory and executable"
+				} else if r := v.environment[id]; r != nil {
+					if err := r.Err(n.Name); err != nil {
+						st.Problem = err.Error()
+					}
+					for _, problem := range r.Problems {
+						st.Configuration = append(st.Configuration, problem)
+						if !problem.Blocking {
+							p.Warnings = append(p.Warnings, n.Name+": "+problem.Message)
+						}
+					}
 				}
 			}
 		}
 		if !n.Enabled {
 			st.Problem = "Service is disabled"
+			if n.Excluded != "" {
+				st.Problem = n.Name + " is excluded by the profile " + n.Excluded
+			}
+		}
+		if reason := s.conflicts[id]; reason != "" {
+			st.Problem = reason
 		}
 		if v.runtime[id].State == "missing" {
 			st.Problem = "The registered container no longer exists. Reconnect it"

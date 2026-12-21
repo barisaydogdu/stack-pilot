@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"time"
 
 	"modernc.org/sqlite"
@@ -17,7 +18,7 @@ const selection = `SELECT id,workspace_id,name,description,category,project_type
  (SELECT json_group_array(json_object('id',e.id,'name',e.name,'host',e.host,'protocol',e.protocol,
  'port',e.port,'path',e.path,'container_port',e.container_port,'is_primary',json(iif(e.is_primary,'true','false'))) ORDER BY position)
  FROM service_endpoints e WHERE e.service_id=s.id),
- (SELECT json_group_array(json_object('id',f.id,'path',f.path) ORDER BY position)
+ (SELECT json_group_array(json_object('id',f.id,'path',f.path,'required',json(iif(f.required,'true','false'))) ORDER BY position)
  FROM service_environment_files f WHERE f.service_id=s.id),
  (SELECT json_object('engine_id',engine_id,'container_id',container_id,'container_name',container_name,'image_reference',image_reference,
  'management_mode',management_mode,'auto_start',json(iif(auto_start,'true','false')),'auto_stop',json(iif(auto_stop,'true','false')),
@@ -59,9 +60,12 @@ func scan(row interface{ Scan(...any) error }) (Service, error) {
 			return s, err
 		}
 	}
-	s.EnvironmentFiles = []string{}
+	s.EnvironmentFiles, s.RequiredFiles = []string{}, []string{}
 	for _, ref := range s.References {
 		s.EnvironmentFiles = append(s.EnvironmentFiles, ref.Path)
+		if ref.Required {
+			s.RequiredFiles = append(s.RequiredFiles, ref.Path)
+		}
 	}
 	return s, nil
 }
@@ -134,7 +138,7 @@ func save(ctx context.Context, tx *sql.Tx, s *Service, create bool) error {
 	}
 	refs := make([]Reference, 0, len(s.EnvironmentFiles))
 	for i, path := range s.EnvironmentFiles {
-		ref := Reference{ID: rand.Text(), Path: path}
+		ref := Reference{ID: rand.Text(), Path: path, Required: slices.Contains(s.RequiredFiles, path)}
 		if !create {
 			for _, old := range s.References {
 				if old.Path == path {
@@ -143,7 +147,7 @@ func save(ctx context.Context, tx *sql.Tx, s *Service, create bool) error {
 				}
 			}
 		}
-		_, err := tx.ExecContext(ctx, "INSERT INTO service_environment_files(id,service_id,position,path) VALUES(?,?,?,?)", ref.ID, s.ID, i, path)
+		_, err := tx.ExecContext(ctx, "INSERT INTO service_environment_files(id,service_id,position,path,required) VALUES(?,?,?,?,?)", ref.ID, s.ID, i, path, ref.Required)
 		if err != nil {
 			return err
 		}
@@ -159,7 +163,9 @@ func CopyWorkspace(ctx context.Context, tx *sql.Tx, source, target string) error
 	if err != nil {
 		return err
 	}
+	ids := map[string]string{}
 	for _, s := range items {
+		old, endpoints := s.ID, slices.Clone(s.Endpoints)
 		s.ID = rand.Text()
 		s.WorkspaceID = target
 		if s.Docker != nil {
@@ -168,6 +174,10 @@ func CopyWorkspace(ctx context.Context, tx *sql.Tx, source, target string) error
 		}
 		if err := save(ctx, tx, &s, true); err != nil {
 			return err
+		}
+		ids[old] = s.ID
+		for i, ep := range s.Endpoints {
+			ids[endpoints[i].ID] = ep.ID
 		}
 	}
 	// Matching by workspace-local name and position is unambiguous inside this copy transaction.
@@ -188,7 +198,10 @@ func CopyWorkspace(ctx context.Context, tx *sql.Tx, source, target string) error
  JOIN services b ON b.workspace_id=a.workspace_id AND b.name_key=dest.name_key
  LEFT JOIN service_endpoints old ON old.id=d.target_endpoint_id
  LEFT JOIN service_endpoints ep ON ep.service_id=b.id AND ep.position=old.position WHERE d.workspace_id=?`, target, source)
-	return err
+	if err != nil {
+		return err
+	}
+	return copyConfiguration(ctx, tx, source, target, ids)
 }
 
 // Inventory reads all services and endpoints in the caller's graph transaction.

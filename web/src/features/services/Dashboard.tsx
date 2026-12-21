@@ -165,6 +165,7 @@ export function Dashboard({
     mutate.reset();
     if (
       action === "health" ||
+      action === "environment" ||
       action === "dependencies" ||
       action === "view" ||
       action === "edit" ||
@@ -269,6 +270,8 @@ export function Dashboard({
             ? 2
             : 3
     ]++;
+  const changes = (s: Service) =>
+    controls.byId.get(s.id)?.changed_keys?.join(", ");
   function order(key: Column) {
     reverse(sort === key && !desc);
     setSort(key);
@@ -516,7 +519,7 @@ export function Dashboard({
                           <div className="sp-row justify-between">
                             <Indicator item={s} r={controls.byId.get(s.id)} />
                             {controls.byId.get(s.id)?.restart_required && (
-                              <small>Restart required</small>
+                              <small title={changes(s)}>Restart required</small>
                             )}
                             <Buttons item={s} controls={controls} />
                           </div>
@@ -616,7 +619,10 @@ export function Dashboard({
                                       />
                                       {controls.byId.get(s.id)
                                         ?.restart_required && (
-                                        <small className="block">
+                                        <small
+                                          className="block"
+                                          title={changes(s)}
+                                        >
                                           Restart required
                                         </small>
                                       )}
@@ -710,7 +716,9 @@ export function Dashboard({
           </Suspense>
         )}
         {active &&
-          ["view", "dependencies", "health"].includes(active.action) && (
+          ["view", "environment", "dependencies", "health"].includes(
+            active.action,
+          ) && (
             <Drawer
               key={active.item.id + active.action}
               initial={active.action}

@@ -2,9 +2,13 @@ package logstream
 
 import (
 	"encoding/json"
+	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"unicode/utf8"
 )
 
@@ -44,10 +48,59 @@ var (
 	prefix        = regexp.MustCompile(`(?i)^(?:\d{4}[-/]\d\d[-/]\d\d[T ])?(?:\d\d:\d\d:\d\d[.0-9+Z:-]*\s+)?\[?(trace|debug|info|warn(?:ing)?|error|fatal)\b`)
 )
 
-type Parser struct{ secrets *strings.Replacer }
+// Parser masks known secrets. Values registered later apply to new lines.
+type Parser struct {
+	secrets atomic.Pointer[strings.Replacer]
+	mu      sync.Mutex
+	known   map[string]bool
+}
+
+// Shorter values would mask unrelated text.
+const minSecret = 4
+const maxSecrets = 4096
+
+// Protect adds resolved secrets of managed processes. Values stay in memory.
+func (p *Parser) Protect(values []string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	size := len(p.known)
+	add := func(s string) {
+		if len(s) >= minSecret && len(p.known) < maxSecrets {
+			p.known[s] = true
+		}
+	}
+	for _, v := range values {
+		add(v)
+		add(url.QueryEscape(v))
+		if strings.ContainsAny(v, "\n\r") {
+			for _, line := range strings.FieldsFunc(v, func(r rune) bool { return r == '\n' || r == '\r' }) {
+				if len(line) >= 8 {
+					add(line)
+				}
+			}
+		}
+	}
+	if len(p.known) != size {
+		p.build()
+	}
+}
+
+func (p *Parser) build() {
+	list := make([]string, 0, len(p.known))
+	for s := range p.known {
+		list = append(list, s)
+	}
+	// Prefer the longest match when one secret contains another.
+	slices.SortFunc(list, func(a, b string) int { return len(b) - len(a) })
+	var pairs []string
+	for _, s := range list {
+		pairs = append(pairs, s, mask)
+	}
+	p.secrets.Store(strings.NewReplacer(pairs...))
+}
 
 func NewParser(secrets ...string) *Parser {
-	var pairs []string
+	p := &Parser{known: map[string]bool{}}
 	for _, item := range os.Environ() {
 		name, value, _ := strings.Cut(item, "=")
 		if strings.HasPrefix(name, "STACKPILOT_HEALTH_") || sensitive.MatchString(name) || strings.Contains(strings.ToLower(name), "key") {
@@ -56,10 +109,11 @@ func NewParser(secrets ...string) *Parser {
 	}
 	for _, s := range secrets {
 		if s != "" {
-			pairs = append(pairs, s, mask)
+			p.known[s] = true
 		}
 	}
-	return &Parser{strings.NewReplacer(pairs...)}
+	p.build()
+	return p
 }
 
 func (p *Parser) clean(s string) string {
@@ -67,7 +121,7 @@ func (p *Parser) clean(s string) string {
 	if controls.MatchString(s) {
 		s = controls.ReplaceAllString(s, "")
 	}
-	s = p.secrets.Replace(s)
+	s = p.secrets.Load().Replace(s)
 	if strings.Contains(s, "eyJ") {
 		s = jwt.ReplaceAllString(s, mask)
 	}

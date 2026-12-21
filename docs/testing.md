@@ -102,3 +102,19 @@ STACKPILOT_DOCKER_INTEGRATION=1 go test ./internal/docker -run RealEngine -v
 ```
 
 Use STACKPILOT_DOCKER_TEST_IMAGE for another image and STACKPILOT_DOCKER_SOCKET for another engine. A missing engine or image is reported as a skip.
+
+## Phase 7 verification
+
+```sh
+go test ./internal/environment ./internal/secrets
+go test ./internal/server -run 'Environment|Missing|Secrets|Profile|Import|Export|Documented|Excluded'
+npm --prefix web test
+npm --prefix web run e2e -- profiles.spec.ts
+```
+
+- Resolver tests cover precedence, absent and empty values, defaults, escapes, cycles, limits, sensitivity and concurrent use. Parser tests cover quoting, multi-line values, line endings and malformed lines.
+- Server tests start real child processes that record the environment they received. They cover isolation between services, a blocked branch beside an independent one, write-only secrets, file import, transitions with restart, stop and keep, manual services, exclusion conflicts, export stability and a table of untrusted documents. The example in [workspace configuration](workspace-configuration.md) is imported by a test.
+- Vitest covers row filters, profile dependency resolution, secret form clearing, inline edits, import defaults and the preview before a profile starts.
+- Playwright creates five services, edits variables, builds two profiles in the editor, reads what the processes received, applies the second profile, checks that only affected services change, then exports and imports the workspace.
+
+No test opens the system keyring. The browser fixture sets `STACKPILOT_SECRET_STORE=session` and server tests use memory storage. To check a real keyring by hand, use a disposable workspace, save a secret with **System keyring**, restart StackPilot, choose **Verify** and delete the secret afterwards.

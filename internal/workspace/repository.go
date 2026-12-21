@@ -206,3 +206,12 @@ func (r *Repository) duplicate(ctx context.Context, id string, runtime *process.
 	runtime.Logs.Hub.Publish(events.Identity{Workspace: w.ID}, "workspace.duplicated", nil, 0)
 	return w, nil
 }
+
+// Insert validates and writes a workspace inside the caller's transaction.
+func Insert(ctx context.Context, tx *sql.Tx, c Changes) (Workspace, error) {
+	w, err := prepare(c)
+	if err != nil {
+		return w, err
+	}
+	return w, insertWorkspace(ctx, tx, w)
+}

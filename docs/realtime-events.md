@@ -28,3 +28,7 @@ The same hub carries committed dependency and check edits, health transitions, a
 The dashboard coalesces operation, graph and health invalidations for 100 ms. A subscription acknowledgement, resync control or reconnect refreshes all three over authenticated HTTP. Disconnected tabs use a three-second fallback. The runtime cache still holds native statuses only. A blocked step cannot overwrite a running process badge. Selecting an operation log action uses the existing service filter.
 
 Shutdown cancels operations and monitors before final process cleanup and socket drain. See [protocol](websocket-protocol.md) and [orchestration](orchestration.md).
+
+## Phase 7 configuration
+
+Environment and profile edits publish after commit. The dashboard invalidates only the matching queries of that workspace. A status change also refreshes its environment view, because a new execution changes which values await a restart. Values are never published. Clients read the masked result over authenticated HTTP.

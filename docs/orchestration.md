@@ -51,3 +51,11 @@ One backend retains up to 64 operations, including active operations, across rel
 Native services and [containers](docker-integration.md) share one scheduler. For example, starting an API starts its managed PostgreSQL container, waits for Docker health or an endpoint check, then launches the API. A running container is reused. An unavailable engine fails only the branches that need it.
 
 Plans include `preserved`, a list of `service_id`, `name` and `reason` for containers that keep running. A stop step can finish as `preserved` if its container became needed after the preview. Stop All includes only containers eligible for automatic shutdown. A direct stop or restart of a container with active consumers returns 409 until it is submitted as a reviewed plan. **Cancel and stop new services** also stops a container that the operation started, under the same policy.
+
+## Profile transitions
+
+[Development profiles](development-profiles.md) reuse plans, claims and the scheduler. A profile changes the graph before planning: modes, startup conditions and exclusions are overlaid on saved links. Plans can then contain stop, start, restart and hand-off steps, and `transition` groups them for review. The revision covers saved configuration, live executions and environment differences, so a stale preview returns 409.
+
+Stops run first, dependents before their dependencies. A stopped or restarted service that something else needs is protected by the same survivor rules as **Stop with Unused Dependencies**. Failures end the affected branch only. The workspace keeps the state `partial` until a retry succeeds.
+
+A service with a blocking environment problem fails its own step and the consumers that require it.

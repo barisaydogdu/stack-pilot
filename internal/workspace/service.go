@@ -16,15 +16,27 @@ import (
 type Service struct {
 	repo    *Repository
 	runtime *process.Manager
+	// Forget prepares cleanup of values stored outside SQLite.
+	Forget func(ctx context.Context, id string) func()
 }
 
-func NewService(repo *Repository, runtime *process.Manager) *Service     { return &Service{repo, runtime} }
+func NewService(repo *Repository, runtime *process.Manager) *Service {
+	return &Service{repo: repo, runtime: runtime}
+}
 func (s *Service) Get(ctx context.Context, id string) (Workspace, error) { return s.repo.get(ctx, id) }
 func (s *Service) List(ctx context.Context, q, order string) ([]Workspace, error) {
 	return s.repo.list(ctx, q, order)
 }
 func (s *Service) Delete(ctx context.Context, id string) error {
-	return s.repo.delete(ctx, id, s.runtime)
+	clean := func() {}
+	if s.Forget != nil {
+		clean = s.Forget(ctx, id)
+	}
+	err := s.repo.delete(ctx, id, s.runtime)
+	if err == nil {
+		clean()
+	}
+	return err
 }
 
 func apply(w *Workspace, c Changes) error {
@@ -75,10 +87,15 @@ func apply(w *Workspace, c Changes) error {
 	return nil
 }
 
-func (s *Service) Create(ctx context.Context, c Changes) (Workspace, error) {
+func prepare(c Changes) (Workspace, error) {
 	now := time.Now().UTC()
 	w := Workspace{ID: rand.Text(), CreatedAt: now, UpdatedAt: now, Icon: "layers", Color: "#818CF8"}
-	if err := apply(&w, c); err != nil {
+	return w, apply(&w, c)
+}
+
+func (s *Service) Create(ctx context.Context, c Changes) (Workspace, error) {
+	w, err := prepare(c)
+	if err != nil {
 		return w, err
 	}
 	return w, s.repo.insert(ctx, w)

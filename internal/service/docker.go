@@ -30,7 +30,15 @@ func (m *Manager) status(s Service, details bool) process.Status {
 	if s.Docker != nil {
 		return m.docker.Status(s.target())
 	}
-	r := m.runtime.Status(s.launchConfig(), details)
+	c := s.launchConfig()
+	if _, _, live := m.runtime.Launched(s.ID); live && s.Mode == "external" {
+		// A profile changed the mode while StackPilot still owns the process.
+		c.Mode = "local"
+		r := m.runtime.Status(c, details)
+		r.Mode, r.RestartRequired = "local", true
+		return r
+	}
+	r := m.runtime.Status(c, details)
 	r.Mode = s.Mode
 	return r
 }
@@ -201,7 +209,7 @@ func (m *Manager) RegisterContainer(ctx context.Context, workspace string, r Reg
 	}
 	s := Service{ID: rand.Text(), WorkspaceID: workspace,
 		Config: Config{Name: info.Suggestion.Name, Description: r.Description, Category: info.Suggestion.Category, ProjectType: "docker", Mode: "docker", Enabled: true,
-			Arguments: []string{}, EnvironmentFiles: []string{}, Endpoints: []Endpoint{}, Tags: []string{}},
+			Arguments: []string{}, EnvironmentFiles: []string{}, RequiredFiles: []string{}, Endpoints: []Endpoint{}, Tags: []string{}},
 		Docker: &DockerConfig{Engine: info.Engine, Container: info.ID, Name: info.Name, Image: info.Image, Management: "monitor", Logs: true},
 	}
 	if r.Name != nil {
