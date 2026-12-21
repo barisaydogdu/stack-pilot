@@ -118,3 +118,5 @@ npm --prefix web run e2e -- profiles.spec.ts
 - Playwright creates five services, edits variables, builds two profiles in the editor, reads what the processes received, applies the second profile, checks that only affected services change, then exports and imports the workspace.
 
 No test opens the system keyring. The browser fixture sets `STACKPILOT_SECRET_STORE=session` and server tests use memory storage. To check a real keyring by hand, use a disposable workspace, save a secret with **System keyring**, restart StackPilot, choose **Verify** and delete the secret afterwards.
+
+B
