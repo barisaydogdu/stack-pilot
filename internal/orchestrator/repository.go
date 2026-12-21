@@ -70,13 +70,36 @@ func load(ctx context.Context, tx *sql.Tx, w string) (Snapshot, error) {
 	return s, checks.Err()
 }
 
-func (m *Engine) read(ctx context.Context, w string) (Snapshot, error) {
+// base reads saved configuration for editing.
+func (m *Engine) base(ctx context.Context, w string) (Snapshot, error) {
 	tx, err := m.services.Database().BeginTx(ctx, nil)
 	if err != nil {
 		return Snapshot{}, err
 	}
 	defer tx.Rollback()
 	return load(ctx, tx, w)
+}
+
+// read applies the active profile. Planning and monitoring use this view.
+func (m *Engine) read(ctx context.Context, w string) (Snapshot, error) {
+	return m.under(ctx, w, service.Active)
+}
+
+func (m *Engine) under(ctx context.Context, w, profileID string) (Snapshot, error) {
+	tx, err := m.services.Database().BeginTx(ctx, nil)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	defer tx.Rollback()
+	s, err := load(ctx, tx, w)
+	if err != nil {
+		return s, err
+	}
+	c, err := service.LoadConfiguration(ctx, tx, w, profileID)
+	if err != nil {
+		return s, err
+	}
+	return overlay(s, c), nil
 }
 
 func writeEdges(ctx context.Context, tx *sql.Tx, s Snapshot, id string, edges []dependency.Edge) error {
@@ -170,4 +193,27 @@ func writeCheck(ctx context.Context, tx *sql.Tx, s Snapshot, id string, c *healt
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO health_checks VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET endpoint_id=excluded.endpoint_id,configuration=excluded.configuration,updated_at=excluded.updated_at`, c.ID, id, c.Endpoint, string(b), c.Created, c.Updated)
 	return err
+}
+
+// Load reads saved configuration inside the caller's transaction.
+func Load(ctx context.Context, tx *sql.Tx, workspace string) (Snapshot, error) {
+	return load(ctx, tx, workspace)
+}
+
+// Link validates and writes imported health checks and dependencies of one
+// service inside the caller's transaction.
+func Link(ctx context.Context, tx *sql.Tx, workspace, id string, checks []health.Check, edges []dependency.Edge) error {
+	s, err := load(ctx, tx, workspace)
+	if err != nil {
+		return err
+	}
+	for i := range checks {
+		if err = writeCheck(ctx, tx, s, id, &checks[i], false); err != nil {
+			return err
+		}
+	}
+	if edges == nil {
+		return nil
+	}
+	return writeEdges(ctx, tx, s, id, edges)
 }

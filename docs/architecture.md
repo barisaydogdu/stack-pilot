@@ -81,7 +81,7 @@ Optional fields include `description` and `browser_url`. Responses include `dire
 - `internal/discovery` considers up to 2,048 root entries. Go detection reads the module name, parses package clauses and checks up to 48 entries under `cmd` and 64 entries per candidate directory. Migration-named entry points are excluded from standard recommendations. Select monorepo subprojects directly. No recursive dependency scan occurs. Metadata reads are limited to 256 KiB each and 4 MiB in total. Symlinks, hard-linked metadata and non-regular files are skipped.
 - Make inspection prefers GNUmakefile, then Makefile. It extracts up to 128 simple literal targets and prioritizes development names. Includes, generated rules, variable expansion, conditional semantics and recipes are not evaluated. A suggestion is not a guarantee that a command will work. Targets remain independent.
 - Node discovery uses packageManager or npm, pnpm, Yarn and Bun lockfiles, script names and dependency keys. It recognizes Next.js, Nuxt, React and Vue. Other markers include requirements.txt, pyproject.toml, Maven and Gradle files, .csproj, .sln, Cargo.toml, Dockerfile, Compose files and shell scripts. Only explicit port hints such as development flags and EXPOSE are suggested.
-- Discovery lists common environment filenames without opening them. Relative file references may include subdirectories such as `config/.env`. Existence is computed independently. Values are never imported, logged or injected.
+- Discovery lists common environment filenames without opening them. Relative file references may include subdirectories such as `config/.env`. Existence is computed independently. Discovery never reads their values. A launch reads the files that a service references, see [environment management](environment-management.md).
 - `internal/command` tokenizes literal single-line commands, preserving quotes' grouping, escapes, empty arguments and order. Unsupported shell operators, redirections, substitutions and expansions fail validation. Simple commands are never wrapped in a shell. Parsing performs no executable lookup or launch.
 
 ## Phase 3 native lifecycle
@@ -123,7 +123,7 @@ See [queue ownership and shutdown](realtime-events.md) and [retention, cursors a
 | Concept | Responsibility | Phase |
 | --- | --- | --- |
 | Service category | Describes the role, independent of deployment | 2 |
-| Execution mode | Chooses native, existing container, external or debug lifecycle | 2, 3, 6, 7 |
+| Execution mode | Chooses native, existing container or external lifecycle | 2, 3, 6 |
 | Communication protocol | Describes traffic at a connection or endpoint | 2 |
 | Network endpoint | Named address, port, protocol, settings and optional probe | 2, 5 |
 | Dependency relationship | Directs connections and optionally gates startup | 5 |
@@ -142,7 +142,7 @@ The composition root attaches an orchestrator to the authenticated Chi router an
 - [Probe matrix](health-checks.md) covers process gates, HTTP, TCP, gRPC, WebSocket, PostgreSQL, Redis, Valkey and RabbitMQ. A worker can use Running without a health check.
 - [Real-time events](realtime-events.md) covers cache invalidation and reconnect. The dashboard uses the existing log dock and service drawer.
 
-IDE launching, profiles, environment mappings and an interactive graph remain future phases.
+An interactive graph remains a future phase.
 
 ## Phase 6 containers
 
@@ -155,3 +155,18 @@ IDE launching, profiles, environment mappings and an interactive graph remain fu
 - The app starts normally when no engine exists. Connection attempts run in the background with bounded backoff.
 
 See [Docker integration](docker-integration.md) for behavior and limits.
+
+## Phase 7 environments and profiles
+
+Four packages were added to the monolith. None of them starts a process.
+
+- `internal/environment` holds variable storage, the dotenv parser and the resolver. The resolver is a pure function of ordered layers and a secret lookup. It returns values, masked entries, problems and fingerprints.
+- `internal/secrets` stores values in the system keyring or in memory. SQLite holds references only.
+- `internal/profile` stores profiles as differences from saved services.
+- `internal/portable` converts a workspace to and from [stackpilot.yaml](workspace-configuration.md) through the normal validation.
+
+The service manager resolves the environment while it holds the start reservation and passes a complete private list to the process manager. A failure returns before a process exists. The orchestrator overlays the profile on the saved graph, builds a transition from the ordinary startup plan and runs it with the existing scheduler. There is no second lifecycle or dependency engine.
+
+Migration 006 adds `environment_variables`, `secret_references`, `profiles`, `profile_services` and `workspace_settings`, plus a required flag on file references. Values, fingerprints and runtime overrides are never stored. The applied profile is stored, its processes are not.
+
+See [environment management](environment-management.md) and [development profiles](development-profiles.md).

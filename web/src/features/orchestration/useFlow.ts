@@ -77,6 +77,7 @@ type Plan = {
   revision: string;
   excluded: string[] | null;
   warnings: string[] | null;
+  transition?: { to_name: string };
 };
 export type Operation = Plan & {
   operation_id: string;
@@ -132,6 +133,8 @@ export function useWorkspaceFlow(
           "dependency.changed",
           "health.configuration.changed",
           "service.configuration.changed",
+          "profile.applied",
+          "profile.application.failed",
           "subscribed",
           "resync.required",
         ].includes(e.type)

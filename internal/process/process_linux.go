@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -12,6 +14,7 @@ import (
 
 	"golang.org/x/sys/unix"
 	"stackpilot/internal/command"
+	"stackpilot/internal/environment"
 	"stackpilot/internal/events"
 	"stackpilot/internal/filesystem"
 	"stackpilot/internal/logstream"
@@ -51,12 +54,18 @@ func launch(roots filesystem.Roots, c Config, logs *logstream.Store, id events.I
 	cmd := exec.Command(c.Executable, c.Arguments...)
 	// chdir happens before exec and before the CLOEXEC directory fd closes.
 	cmd.Dir = "/proc/self/fd/" + strconv.Itoa(int(dir.Fd()))
-	for _, entry := range os.Environ() {
-		if !strings.HasPrefix(entry, "STACKPILOT_HEALTH_") {
-			cmd.Env = append(cmd.Env, entry)
+	if c.Resolve == nil {
+		for k, v := range environment.Inherit(os.Environ(), "") {
+			c.Environment = append(c.Environment, k+"="+v)
 		}
 	}
+	// The slice belongs to this command. os.Setenv is never involved.
+	cmd.Env = slices.DeleteFunc(slices.Clone(c.Environment), func(entry string) bool { return strings.HasPrefix(entry, "PWD=") })
 	cmd.Env = append(cmd.Env, "PWD="+canonical)
+	if path, ok := lookup(cmd.Env, "PATH"); ok && !strings.Contains(c.Executable, "/") {
+		// exec.Command searched the backend's PATH. Use the one the child gets.
+		cmd.Path, cmd.Err = search(c.Executable, path)
+	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	out, err := openStream(logs, id, c.Name, "stdout")
 	if err != nil {
@@ -77,7 +86,7 @@ func launch(roots filesystem.Roots, c Config, logs *logstream.Store, id events.I
 		errOut.finish()
 		switch {
 		case errors.Is(err, exec.ErrNotFound):
-			return nil, fmt.Errorf("Executable %q was not found in StackPilot's PATH. Start StackPilot from your development terminal or use an absolute path", c.Executable)
+			return nil, fmt.Errorf("Executable %q was not found in the service PATH. Start StackPilot from your development terminal or use an absolute path", c.Executable)
 		case errors.Is(err, os.ErrNotExist):
 			return nil, fmt.Errorf("Cannot find %q or its interpreter in the project environment", c.Executable)
 		case errors.Is(err, os.ErrPermission):
@@ -86,6 +95,39 @@ func launch(roots filesystem.Roots, c Config, logs *logstream.Store, id events.I
 		return nil, err
 	}
 	return &run{cmd: cmd, stdout: out, stderr: errOut, stop: make(chan struct{}), done: make(chan struct{})}, nil
+}
+
+func lookup(environ []string, key string) (string, bool) {
+	for _, entry := range environ {
+		if value, ok := strings.CutPrefix(entry, key+"="); ok {
+			return value, true
+		}
+	}
+	return "", false
+}
+
+// search finds a program in the resolved PATH. Empty and relative entries are
+// skipped, as exec.LookPath refuses them too.
+func search(name, path string) (string, error) {
+	var denied error
+	for _, dir := range filepath.SplitList(path) {
+		if !filepath.IsAbs(dir) {
+			continue
+		}
+		file := filepath.Join(dir, name)
+		info, err := os.Stat(file)
+		if err != nil || info.IsDir() {
+			continue
+		}
+		if unix.Access(file, unix.X_OK) == nil {
+			return file, nil
+		}
+		denied = os.ErrPermission
+	}
+	if denied != nil {
+		return name, denied
+	}
+	return name, exec.ErrNotFound
 }
 
 func signalGroup(id int, sig unix.Signal) error {

@@ -1,6 +1,6 @@
 # Project progress
 
-Phase 6 is implemented as of 2026-12-22. StackPilot 0.6.0 runs locally on Linux. Docker behavior is verified with a fake engine only, because no Docker Engine was available. Phase 7 remains planned.
+Phase 7 is implemented as of 2026-12-22. StackPilot 0.7.0 runs locally on Linux. Docker behavior is verified with a fake engine only, because no Docker Engine was available. The system keyring integration was not exercised against a real keyring. Phase 8 remains planned.
 
 ## Delivered
 
@@ -18,6 +18,41 @@ Phase 6 is implemented as of 2026-12-22. StackPilot 0.6.0 runs locally on Linux.
 - Phase 5 adds the [dependency engine](docs/dependency-engine.md), [health checks](docs/health-checks.md) and [orchestration](docs/orchestration.md) above the existing native manager.
 
 - Phase 6 adds optional [Docker integration](docs/docker-integration.md) for containers that already exist. Migration 005 stores registrations.
+
+- Phase 7 adds [environment management](docs/environment-management.md), [development profiles](docs/development-profiles.md) and [portable configuration](docs/workspace-configuration.md). Migration 006 stores variables, secret references and profiles. The [roadmap](ROADMAP.md) was revised.
+
+## Phase 7 acceptance
+
+- [x] Workspace, service, profile, profile service and runtime variables resolve in one documented order, with interpolation, defaults, escapes, cycle paths and limits.
+- [x] Referenced files are read at launch and never written. Import is a separate reviewed operation.
+- [x] A missing required variable or file blocks a launch before a process exists. Independent branches start.
+- [x] Each process gets an isolated environment. StackPilot's own environment and `STACKPILOT_` settings stay out.
+- [x] Secret values are absent from SQLite, exports, events, errors, operation history and browser storage. Forms are write-only.
+- [ ] Persistent secrets against a real system keyring. The adapter is tested with a memory backend only.
+- [x] Restart Required follows resolved values, names the changed keys and never restarts by itself.
+- [x] Profiles can be created, edited, duplicated, selected, previewed, applied, stopped, restarted and deleted. Selection changes no process.
+- [x] A transition starts, restarts and stops only what differs, and keeps manual services, shared dependencies and containers according to policy. Partial failures are reported and can be retried.
+- [x] YAML round trips dependencies and profiles without IDs, secrets or approval. Preview saves nothing. Invalid and hostile documents are rejected.
+- [x] Existing workspace, process, log, orchestration and Docker suites still pass.
+
+## Phase 7 verification
+
+Starting commit e2bcc1e on origin/development, Linux amd64, Go 1.26.3, Node.js 24 and installed Chrome.
+
+| Check | Result |
+| --- | --- |
+| Baseline | Go suite and 40 Vitest tests passed before changes. Lint, build and Chrome were not run before changes. |
+| go test ./... and go vet ./... | Passed. |
+| go test -race ./... | All packages passed with no race reported, using the same temporary compiler wrapper as in Phase 6. |
+| Vitest, ESLint, TypeScript | 47 tests passed. Lint and strict types are clean. |
+| make build | Passed. Vite warns that a chunk exceeds 500 kB. |
+| Chrome | 12 scenarios passed, including the new environment and profile flow with real processes. Screenshots of the new flow were taken at 1366×768, 1440×900 and 1920×1080 and a selection was reviewed. |
+
+Browser testing found one defect, fixed in this phase: the environment page kept its restart notice after a service had restarted.
+
+Not exercised: a real keyring, a real Docker Engine, an external service launched from an IDE, Fedora, browsers other than Chrome and very large workspaces.
+
+Known limits: detection of credentials in plain variables is heuristic, session secrets are lost when StackPilot stops, containers and external services do not receive variables, and referenced files are not watched.
 
 ## Phase 6 acceptance
 

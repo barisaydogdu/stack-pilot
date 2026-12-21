@@ -36,21 +36,22 @@ type scheduler struct {
 	demand   map[string]bool
 	invalid  bool
 	stopping map[string]bool // stop steps, whose own needs no longer count
+	before   map[string]string
 }
 
 func (m *Engine) run(ctx context.Context, s Snapshot, op Operation) {
 	op.Steps = slices.Clone(op.Steps)
 	op.Warnings = slices.Clone(op.Warnings)
-	q := &scheduler{Engine: m, Snapshot: s, op: op, steps: map[string]*Step{}, gates: map[string]*gate{}, created: map[string]string{}, launched: map[string]bool{}, stopping: map[string]bool{}, results: make(chan completion, m.services.Parallelism())}
+	q := &scheduler{Engine: m, Snapshot: s, op: op, steps: map[string]*Step{}, gates: map[string]*gate{}, created: map[string]string{}, launched: map[string]bool{}, stopping: map[string]bool{}, before: map[string]string{}, results: make(chan completion, m.services.Parallelism())}
 	for i := range op.Steps {
 		t := &op.Steps[i]
 		q.steps[t.ID] = t
-		q.stopping[t.ID] = t.Intent == "stop"
+		q.stopping[t.ID] = t.Intent == "stop" || t.Intent == "handoff"
 		for _, d := range t.Gates {
 			q.gates[d.ID] = &gate{}
 		}
 	}
-	sub := m.hub.Subscribe(ctx, events.Filter{Workspace: op.Workspace, Types: map[string]bool{"service.status.changed": true, "health.changed": true, "service.configuration.changed": true, "dependency.changed": true, "health.configuration.changed": true, "workspace.removed": true}})
+	sub := m.hub.Subscribe(ctx, events.Filter{Workspace: op.Workspace, Types: map[string]bool{"service.status.changed": true, "health.changed": true, "service.configuration.changed": true, "dependency.changed": true, "health.configuration.changed": true, "workspace.removed": true, "environment.updated": true, "profile.updated": true, "profile.deleted": true}})
 	defer sub.Close()
 	defer m.health.Demand(op.ID, nil)
 	q.checkRevision(ctx)
@@ -139,6 +140,14 @@ func (q *scheduler) advance(ctx context.Context, t *Step) {
 	}
 	if !q.launched[t.ID] {
 		var waiting []string
+		if t.Intent != "stop" && t.Intent != "handoff" {
+			// A transition frees ports and connections before it launches.
+			for _, other := range q.op.Steps {
+				if other.Intent == "stop" && other.Finished == 0 {
+					waiting = append(waiting, other.Name+" to stop")
+				}
+			}
+		}
 		for _, d := range t.Needs {
 			dep := q.steps[d.Target]
 			if t.Intent == "stop" {
@@ -190,6 +199,9 @@ func (q *scheduler) advance(ctx context.Context, t *Step) {
 			if action == "reuse" {
 				action = "start"
 			}
+			if action == "handoff" {
+				action = "stop"
+			}
 			t.State = "starting"
 			if action == "stop" {
 				t.State = "stopping"
@@ -198,6 +210,7 @@ func (q *scheduler) advance(ctx context.Context, t *Step) {
 			t.Attempts++
 			q.workers++
 			n, root := q.Nodes[t.ID], t.Root
+			q.before[t.ID] = q.services.Status(n).Execution
 			go func() {
 				var result string
 				var err error
@@ -339,13 +352,25 @@ func (q *scheduler) complete(c completion) {
 		return
 	}
 	q.launched[c.id] = true
+	if t.Intent == "handoff" {
+		t.State = "checking"
+		return
+	}
 	r := q.services.Status(q.Nodes[c.id])
 	if c.result == "started" || c.result == "restarted" {
 		q.created[c.id] = r.Execution
 		resource := q.Nodes[c.id].Resource()
 		q.mu.Lock()
-		// A restart does not adopt a container that was already running.
-		if q.retained[resource] != r.Execution && (r.Container == nil || r.Ownership == "stackpilot") {
+		if before := q.before[c.id]; q.op.profile() && c.result == "restarted" && before != "" {
+			// A profile restart keeps the ownership of the previous execution.
+			for _, owner := range []map[string]string{q.auto, q.retained, q.profiled} {
+				if owner[resource] == before {
+					owner[resource] = r.Execution
+				}
+			}
+			delete(q.created, c.id)
+			// A restart does not adopt a container that was already running.
+		} else if q.retained[resource] != r.Execution && (r.Container == nil || r.Ownership == "stackpilot") {
 			q.auto[resource] = r.Execution
 		}
 		q.mu.Unlock()
@@ -375,8 +400,11 @@ func (q *scheduler) finalize(ctx context.Context) {
 		if r.State != "running" {
 			continue
 		}
+		if resource := q.Nodes[t.ID].Resource(); q.op.profile() && (q.created[t.ID] == r.Execution || q.auto[resource] == r.Execution) {
+			q.profiled[resource] = r.Execution
+		}
 		// Start All leaves containers eligible for their shutdown policy.
-		if t.Root && !cleanup && !(q.op.all && r.Container != nil) {
+		if t.Root && !(q.op.profile() && (t.Intent == "restart" || r.Container != nil)) && !cleanup && !(q.op.all && r.Container != nil) {
 			resource := q.Nodes[t.ID].Resource()
 			delete(q.auto, resource)
 			q.retained[resource] = r.Execution
@@ -408,6 +436,7 @@ func (q *scheduler) finalize(ctx context.Context) {
 	default:
 		q.op.State = "completed"
 	}
+	q.settle()
 	q.op.Completed = time.Now().UnixMilli()
 	q.publish(q.op, true)
 }

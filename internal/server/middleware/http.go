@@ -6,6 +6,7 @@ import (
 	"mime"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	chimw "github.com/go-chi/chi/v5/middleware"
@@ -53,7 +54,13 @@ func Requests(logger *slog.Logger, port int) func(http.Handler) http.Handler {
 				httpapi.Error(w, 403, "forbidden", "Untrusted host or origin", nil)
 				return
 			}
-			const limit = 32 << 10
+			limit := int64(32 << 10)
+			for _, suffix := range []string{"/environment", "/environment/import", "/environment/parse", "/workspaces/import", "/workspaces/import/preview", "/profiles/import"} {
+				// Pasted environment files and workspace documents are larger.
+				if strings.HasSuffix(r.URL.Path, suffix) {
+					limit = 512 << 10
+				}
+			}
 			if r.ContentLength > limit {
 				httpapi.Error(w, 413, "body_too_large", "Request body too large", nil)
 				return

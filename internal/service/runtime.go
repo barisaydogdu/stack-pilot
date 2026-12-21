@@ -4,11 +4,14 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"sync"
 	"time"
 
 	"stackpilot/internal/docker"
+	"stackpilot/internal/environment"
 	"stackpilot/internal/process"
+	"stackpilot/internal/profile"
 )
 
 func (s Service) launchConfig() process.Config {
@@ -19,7 +22,7 @@ func (s Service) launchConfig() process.Config {
 }
 
 func (m *Manager) snapshot(ctx context.Context, id, action string) (process.Status, error) {
-	s, err := m.record(ctx, id)
+	s, c, err := m.reload(ctx, id)
 	if err != nil {
 		return process.Status{}, err
 	}
@@ -28,24 +31,42 @@ func (m *Manager) snapshot(ctx context.Context, id, action string) (process.Stat
 			return process.Status{}, err
 		}
 		// An edit may have committed during a slow stop or restart.
-		s, err = m.record(ctx, id)
+		s, c, err = m.reload(ctx, id)
 		if err != nil {
 			return process.Status{}, err
 		}
 	}
-	return m.status(s, true), nil
+	return m.describe(ctx, c, s, m.status(s, true)), nil
 }
 
 func (m *Manager) snapshots(ctx context.Context, workspace, details string) ([]process.Status, error) {
-	items, err := m.saved(ctx, workspace)
+	items, c, err := m.current(ctx, workspace)
 	if err != nil {
 		return nil, err
 	}
 	states := make([]process.Status, 0, len(items))
 	for _, s := range items {
-		states = append(states, m.status(s, s.ID == details))
+		states = append(states, m.describe(ctx, c, s, m.status(s, s.ID == details)))
 	}
 	return states, nil
+}
+
+// current reads all services with the applied profile in one transaction.
+func (m *Manager) current(ctx context.Context, workspace string) ([]Service, Configuration, error) {
+	tx, err := m.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, Configuration{}, err
+	}
+	defer tx.Rollback()
+	c, err := LoadConfiguration(ctx, tx, workspace, Active)
+	if err != nil {
+		return nil, c, err
+	}
+	items, err := list(ctx, tx, workspace)
+	for i := range items {
+		items[i] = c.Overlay(items[i])
+	}
+	return items, c, err
 }
 
 // Bind approval to the exact record the user reviewed, even across tabs.
@@ -60,7 +81,14 @@ func (m *Manager) trust(ctx context.Context, id string, reviewed time.Time) erro
 		return err
 	}
 	if s.Mode != "local" {
-		return InUse("Only local commands need approval")
+		// A profile can run a manually launched service locally.
+		c, err := LoadConfiguration(ctx, tx, s.WorkspaceID, Base)
+		if err != nil {
+			return err
+		}
+		if s.Docker != nil || !slices.ContainsFunc(c.Profiles, func(p profile.Profile) bool { return p.Service(id).Mode == "local" }) {
+			return InUse("Only local commands need approval")
+		}
 	}
 	if !s.UpdatedAt.Equal(reviewed) {
 		return process.ErrTrust
@@ -72,8 +100,11 @@ func (m *Manager) trust(ctx context.Context, id string, reviewed time.Time) erro
 }
 
 func (m *Manager) act(ctx context.Context, s Service, action string) (string, error) {
-	if s.Mode != "local" && s.Docker == nil {
+	if _, _, live := m.runtime.Launched(s.ID); s.Mode != "local" && s.Docker == nil && !(live && action == "stop") {
 		return "", process.ErrExternal
+	}
+	if s.Excluded != "" && action != "stop" {
+		return "", InUse("The applied profile " + s.Excluded + " excludes " + s.Name)
 	}
 	var end func(string)
 	if m.Guard != nil {
@@ -99,11 +130,18 @@ func (m *Manager) Execute(ctx context.Context, s Service, action string) (string
 		return m.container(ctx, s, action, "")
 	}
 	return m.runtime.Do(ctx, s.launchConfig(), action, func(ctx context.Context) (process.Config, error) {
-		fresh, err := m.record(ctx, s.ID)
-		if err == nil && !s.UpdatedAt.Equal(fresh.UpdatedAt) {
+		fresh, c, err := m.reload(ctx, s.ID)
+		if err != nil {
+			return process.Config{}, err
+		}
+		if !s.UpdatedAt.Equal(fresh.UpdatedAt) {
 			return process.Config{}, process.ErrTrust
 		}
-		return fresh.launchConfig(), err
+		config := m.launching(fresh, c)
+		if _, _, live := m.runtime.Launched(s.ID); live && action == "stop" {
+			config.Mode = "local" // Ownership outlives a changed mode.
+		}
+		return config, nil
 	})
 }
 
@@ -114,7 +152,7 @@ type outcome struct {
 }
 
 func (m *Manager) bulk(ctx context.Context, workspace, action string, ids []string) ([]outcome, error) {
-	items, err := m.saved(ctx, workspace)
+	items, _, err := m.current(ctx, workspace)
 	if err != nil {
 		return nil, err
 	}
@@ -150,8 +188,9 @@ func (m *Manager) bulk(ctx context.Context, workspace, action string, ids []stri
 					o.Result = "failed"
 					o.Message = "Unable to complete operation"
 					var launch process.LaunchError
+					var invalid *environment.Invalid
 					var container *docker.Error
-					if errors.As(err, &launch) || errors.As(err, &container) || conflict(err) || errors.Is(err, process.ErrClosing) {
+					if errors.As(err, &launch) || errors.As(err, &invalid) || errors.As(err, &container) || conflict(err) || errors.Is(err, process.ErrClosing) {
 						o.Message = err.Error()
 					}
 					if errors.Is(err, process.ErrDisabled) || errors.Is(err, process.ErrExternal) {

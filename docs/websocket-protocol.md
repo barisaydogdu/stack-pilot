@@ -71,3 +71,16 @@ The native operation events are still emitted for each lifecycle call. Orchestra
 | docker.container.renamed | container_id, from and to |
 | docker.container.missing | container_id and name |
 | docker.health.changed | container_id, health and previous |
+
+## Phase 7 events
+
+Events carry identities and key names. They never carry a variable value.
+
+| Event | Data |
+| --- | --- |
+| environment.updated | Changed scope and keys. Refresh the environment, services and runtime |
+| service.restart.required | service_id in the envelope, changed_keys and whether the command or mode changed |
+| profile.created, profile.updated, profile.deleted, profile.selected | profile_id |
+| profile.applied, profile.application.failed | profile_id and operation_id |
+
+Transitions also emit the orchestration events above.

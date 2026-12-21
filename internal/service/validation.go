@@ -138,6 +138,13 @@ func (m *Manager) validate(c *Config, previous, previousMode string) error {
 		}
 		seen[path] = true
 	}
+	required := map[string]bool{}
+	for _, path := range c.RequiredFiles {
+		if !seen[path] || required[path] {
+			fields["required_environment_files"] = "Choose distinct files from the environment file list"
+		}
+		required[path] = true
+	}
 	validateEndpoints(c.Endpoints, docker, fields)
 	if len(fields) > 0 {
 		return fields

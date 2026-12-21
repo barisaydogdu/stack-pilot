@@ -16,6 +16,7 @@ import (
 	"stackpilot/internal/filesystem"
 	"stackpilot/internal/logstream"
 	"stackpilot/internal/process"
+	"stackpilot/internal/secrets"
 	"stackpilot/internal/server"
 	"stackpilot/internal/service"
 	"stackpilot/internal/workspace"
@@ -48,9 +49,14 @@ func Run(ctx context.Context, logger *slog.Logger) error {
 	logs := logstream.New(events.New(), cfg.Logs, token)
 	processes := process.NewWithLogs(roots, cfg.StopTimeout, cfg.Parallel, logs)
 	services := service.New(db, roots, processes)
+	if cfg.Keyring {
+		services.Secrets = secrets.New(secrets.System{})
+	}
 	containers := docker.New(logs, cfg.DockerSockets)
 	services.AttachDocker(containers)
-	srv := server.New(cfg.Port, logger, workspace.NewService(workspace.NewRepository(db), processes), services, roots, token)
+	workspaces := workspace.NewService(workspace.NewRepository(db), processes)
+	workspaces.Forget = services.ForgetSecrets
+	srv := server.New(cfg.Port, logger, workspaces, services, roots, token)
 	defer srv.Engine.Close()
 	listener, err := net.Listen("tcp", srv.Addr)
 	if err != nil {

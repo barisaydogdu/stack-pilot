@@ -29,9 +29,16 @@ type Config struct {
 	ID, Name, Workspace, Mode, Directory, Executable string
 	Arguments                                        []string
 	Enabled, Trusted                                 bool
+	// Resolve fills Environment right before a launch. A failure prevents
+	// process creation, and prevents a restart from stopping the old process.
+	Resolve func(context.Context, *Config) error
+	// Environment is complete and belongs to this launch only.
+	Environment []string
+	// Resolved keeps the sanitized launch configuration for comparisons.
+	Resolved any
 }
 
-func (c Config) sameCommand(other Config) bool {
+func (c Config) SameCommand(other Config) bool {
 	return c.Directory == other.Directory && c.Executable == other.Executable && slices.Equal(c.Arguments, other.Arguments)
 }
 
@@ -53,10 +60,13 @@ type Status struct {
 	Requested       bool       `json:"stop_requested"`
 	Forced          bool       `json:"forced"`
 	RestartRequired bool       `json:"restart_required"`
-	Stdout          string     `json:"stdout,omitempty"`
-	Stderr          string     `json:"stderr,omitempty"`
-	Mode            string     `json:"execution_mode,omitempty"`
-	Container       *Container `json:"container,omitempty"`
+	// Changes and Configuration compare the launch with saved configuration.
+	Changes       []string   `json:"changed_keys,omitempty"`
+	Configuration string     `json:"configuration_state,omitempty"`
+	Stdout        string     `json:"stdout,omitempty"`
+	Stderr        string     `json:"stderr,omitempty"`
+	Mode          string     `json:"execution_mode,omitempty"`
+	Container     *Container `json:"container,omitempty"`
 }
 
 func ptr[T any](v T) *T { return &v }
@@ -127,7 +137,7 @@ func (m *Manager) Status(c Config, details bool) Status {
 	s = e.status
 	s.Instance = m.Logs.Hub.Instance
 	out, errOut := e.stdout, e.stderr
-	s.RestartRequired = e.current != nil && !e.config.sameCommand(c)
+	s.RestartRequired = e.current != nil && !e.config.SameCommand(c)
 	m.mu.Unlock()
 	// Pointer values in the registry are immutable. Give callers independent copies.
 	s.PID, s.Group, s.Code = clone(s.PID), clone(s.Group), clone(s.Code)
@@ -141,6 +151,16 @@ func (m *Manager) Status(c Config, details bool) Status {
 		s.Stderr = errOut.Text()
 	}
 	return s
+}
+
+// Launched returns the configuration of the live execution, if any.
+func (m *Manager) Launched(id string) (Config, string, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if e := m.entries[id]; e != nil && e.current != nil {
+		return e.config, e.status.Execution, true
+	}
+	return Config{}, "", false
 }
 
 // Check inside the metadata write transaction. A later reservation must
@@ -273,6 +293,19 @@ func (m *Manager) Do(ctx context.Context, c Config, action string, load func(con
 		m.mu.Unlock()
 		return "", err
 	}
+	if action == "restart" && c.Resolve != nil {
+		// Validate before the running process loses its place.
+		m.mu.Unlock()
+		if err = c.Resolve(ctx, &c); err != nil {
+			return "", err
+		}
+		m.mu.Lock()
+		if m.closing {
+			m.mu.Unlock()
+			return "", ErrClosing
+		}
+		active = e.current
+	}
 	if action == "restart" {
 		m.transition(e, "restarting")
 	}
@@ -335,6 +368,11 @@ func (m *Manager) start(ctx context.Context, e *entry, action string, load func(
 	}
 	if err = eligible(c, action); err != nil {
 		return "", err
+	}
+	if c.Resolve != nil {
+		if err = c.Resolve(ctx, &c); err != nil {
+			return "", err
+		}
 	}
 	if err = ctx.Err(); err != nil {
 		return "", err

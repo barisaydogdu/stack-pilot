@@ -21,6 +21,10 @@ const title: Record<string, string> = {
   stop_all: "Stop All",
   stop_unused: "Stop with Unused Dependencies",
   stop_dependents: "Stop with Dependents",
+  profile_start: "Start Profile",
+  profile_apply: "Apply Profile",
+  profile_restart: "Restart Profile",
+  profile_stop: "Stop Profile",
 };
 export function FlowActions({ item, run }: { item: Service; run: Run }) {
   const f = useFlow();
@@ -318,7 +322,8 @@ export function Progress({ run }: { run: Run }) {
         >
           {ops.map((o) => (
             <option key={o.operation_id} value={o.operation_id}>
-              {title[o.action]} · {o.service_ids.map(f.name).join(", ")} ·{" "}
+              {title[o.action]} ·{" "}
+              {o.transition?.to_name ?? o.service_ids.map(f.name).join(", ")} ·{" "}
               {new Date(o.created_at_ms).toLocaleTimeString()}
             </option>
           ))}
@@ -402,7 +407,7 @@ export function Progress({ run }: { run: Run }) {
                 >
                   Cancel pending
                 </Button>
-                {!op.action.startsWith("stop") && (
+                {!op.action.includes("stop") && (
                   <Button
                     size="sm"
                     variant="ghost"

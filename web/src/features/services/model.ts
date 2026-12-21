@@ -119,6 +119,7 @@ export type Config = Command & {
   execution_mode: "local" | "external" | "docker";
   working_directory: string;
   environment_files: string[];
+  required_environment_files?: string[];
   endpoints: Endpoint[];
   browser_url: string;
   tags: string[];
@@ -132,7 +133,12 @@ export type Service = Config & {
   created_at: string;
   updated_at: string;
   directory_missing: boolean;
-  environment_references: { id: string; path: string; exists: boolean }[];
+  environment_references: {
+    id: string;
+    path: string;
+    exists: boolean;
+    required?: boolean;
+  }[];
 };
 export type Detection = Pick<
   Config,
@@ -169,6 +175,7 @@ export const defaults: Config = {
   executable: "",
   arguments: [],
   environment_files: [],
+  required_environment_files: [],
   endpoints: [],
   browser_url: "",
   tags: [],

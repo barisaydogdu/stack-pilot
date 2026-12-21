@@ -299,6 +299,8 @@ export function RuntimeDetails({ item, controls }: Props) {
             {r.restart_required && (
               <p className="sp-warning">
                 Restart required to apply saved changes.
+                {!!r.changed_keys?.length &&
+                  " Changed: " + r.changed_keys.join(", ") + "."}
               </p>
             )}
             {r.last_error && (

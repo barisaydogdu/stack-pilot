@@ -31,15 +31,7 @@ func (c *Cycle) Error() string {
 
 // New builds an immutable snapshot. Callers supply stable node and edge order.
 func New(items []service.Service, edges []Edge) (*Graph, error) {
-	g := &Graph{Nodes: map[string]service.Service{}, Endpoints: map[string]service.Endpoint{}, Owners: map[string]string{}, Out: map[string][]Edge{}, In: map[string][]Edge{}, Edges: edges, IDs: []string{}}
-	for _, s := range items {
-		g.Nodes[s.ID] = s
-		g.IDs = append(g.IDs, s.ID)
-		for _, ep := range s.Endpoints {
-			g.Endpoints[ep.ID] = ep
-			g.Owners[ep.ID] = s.ID
-		}
-	}
+	g := index(items, edges)
 	seen := map[[3]string]bool{}
 	for _, d := range edges {
 		a, b := g.Nodes[d.Source], g.Nodes[d.Target]
@@ -65,10 +57,29 @@ func New(items []service.Service, edges []Edge) (*Graph, error) {
 			return nil, fmt.Errorf("Running requires a local process or container without an endpoint. Use Ready for endpoints")
 		}
 		seen[key] = true
+	}
+	return g, nil
+}
+
+// Overlay builds a graph from validated links that a profile has adjusted.
+// The planner reports unsupported combinations per service.
+func Overlay(items []service.Service, edges []Edge) *Graph { return index(items, edges) }
+
+func index(items []service.Service, edges []Edge) *Graph {
+	g := &Graph{Nodes: map[string]service.Service{}, Endpoints: map[string]service.Endpoint{}, Owners: map[string]string{}, Out: map[string][]Edge{}, In: map[string][]Edge{}, Edges: edges, IDs: []string{}}
+	for _, s := range items {
+		g.Nodes[s.ID] = s
+		g.IDs = append(g.IDs, s.ID)
+		for _, ep := range s.Endpoints {
+			g.Endpoints[ep.ID] = ep
+			g.Owners[ep.ID] = s.ID
+		}
+	}
+	for _, d := range edges {
 		g.Out[d.Source] = append(g.Out[d.Source], d)
 		g.In[d.Target] = append(g.In[d.Target], d)
 	}
-	return g, nil
+	return g
 }
 
 // Order uses DFS postorder. A back edge closes the exact active stack suffix.

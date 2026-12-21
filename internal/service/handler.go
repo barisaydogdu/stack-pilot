@@ -8,8 +8,10 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"stackpilot/internal/docker"
+	"stackpilot/internal/environment"
 	"stackpilot/internal/httpapi"
 	"stackpilot/internal/process"
+	"stackpilot/internal/profile"
 )
 
 func Register(r chi.Router, m *Manager, logger *slog.Logger) {
@@ -18,6 +20,8 @@ func Register(r chi.Router, m *Manager, logger *slog.Logger) {
 		var used InUse
 		var launch process.LaunchError
 		var container *docker.Error
+		var invalid *environment.Invalid
+		var variables environment.Fields
 		switch {
 		case err == nil:
 			if status == 204 {
@@ -27,6 +31,12 @@ func Register(r chi.Router, m *Manager, logger *slog.Logger) {
 			}
 		case errors.As(err, &container):
 			httpapi.Error(w, container.Status, container.Code, container.Message, nil)
+		case errors.As(err, &invalid):
+			httpapi.JSON(w, 422, map[string]any{"error": map[string]any{"code": "environment_invalid", "message": err.Error(), "service_name": invalid.Service, "problems": invalid.Problems}})
+		case errors.As(err, &variables):
+			httpapi.Error(w, 422, "environment_validation_failed", variables.Error(), variables)
+		case errors.Is(err, profile.ErrMissing):
+			httpapi.Error(w, 404, "profile_not_found", err.Error(), nil)
 		case errors.As(err, &launch):
 			httpapi.Error(w, 422, "launch_failed", err.Error(), nil)
 		case errors.As(err, &used):
@@ -50,6 +60,7 @@ func Register(r chi.Router, m *Manager, logger *slog.Logger) {
 	}
 	m.registerRuntime(r, respond)
 	m.registerDocker(r, respond)
+	m.registerEnvironment(r, respond)
 	const collection = "/api/v1/workspaces/{id}/services"
 	const item = "/api/v1/services/{id}"
 	r.Get(collection, func(w http.ResponseWriter, r *http.Request) {

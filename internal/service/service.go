@@ -8,9 +8,11 @@ import (
 	"fmt"
 
 	"stackpilot/internal/docker"
+	"stackpilot/internal/environment"
 	"stackpilot/internal/events"
 	"stackpilot/internal/filesystem"
 	"stackpilot/internal/process"
+	"stackpilot/internal/secrets"
 )
 
 type InUse string
@@ -25,10 +27,13 @@ type Manager struct {
 	roots   filesystem.Roots
 	runtime *process.Manager
 	docker  *docker.Manager
+	// Secrets holds values. The default store keeps them in memory only.
+	Secrets   *secrets.Store
+	overrides overrides
 }
 
 func New(db *sql.DB, roots filesystem.Roots, runtime *process.Manager) *Manager {
-	return &Manager{db: db, roots: roots, runtime: runtime}
+	return &Manager{db: db, roots: roots, runtime: runtime, Secrets: secrets.New(nil), overrides: overrides{values: map[string]map[string]string{}}}
 }
 
 func (m *Manager) List(ctx context.Context, workspaceID string) ([]Service, error) {
@@ -72,7 +77,7 @@ func (m *Manager) Get(ctx context.Context, id string) (Service, error) {
 }
 
 func (m *Manager) Create(ctx context.Context, workspaceID string, c Changes) (Service, error) {
-	s := Service{ID: rand.Text(), WorkspaceID: workspaceID, Config: Config{Mode: "local", Category: "custom", ProjectType: "custom", Enabled: true, Arguments: []string{}, Endpoints: []Endpoint{}, Tags: []string{}, EnvironmentFiles: []string{}}}
+	s := Service{ID: rand.Text(), WorkspaceID: workspaceID, Config: Config{Mode: "local", Category: "custom", ProjectType: "custom", Enabled: true, Arguments: []string{}, Endpoints: []Endpoint{}, Tags: []string{}, EnvironmentFiles: []string{}, RequiredFiles: []string{}}}
 	c.apply(&s.Config)
 	if err := m.validate(&s.Config, "", ""); err != nil {
 		return Service{}, err
@@ -179,6 +184,11 @@ func (m *Manager) Duplicate(ctx context.Context, id string) (Service, error) {
 	if s.Docker != nil {
 		return Service{}, errRegistered
 	}
+	c, err := LoadConfiguration(ctx, tx, s.WorkspaceID, "")
+	if err != nil {
+		return Service{}, err
+	}
+	source := s.ID
 	s.ID = rand.Text()
 	base := []rune(s.Name)
 	for n := 1; ; n++ {
@@ -187,10 +197,23 @@ func (m *Manager) Duplicate(ctx context.Context, id string) (Service, error) {
 			suffix = fmt.Sprintf(" Copy %d", n)
 		}
 		s.Name = string(base[:min(len(base), 80-len(suffix))]) + suffix
-		result, err := m.persist(ctx, tx, s, true, nil)
-		if !errors.Is(err, ErrDuplicate) {
-			return result, err
+		err := save(ctx, tx, &s, true)
+		if errors.Is(err, ErrDuplicate) {
+			continue
 		}
+		if err != nil {
+			return Service{}, err
+		}
+		if err = environment.Replace(ctx, tx, environment.Owner{Workspace: s.WorkspaceID, Service: s.ID}, nil, c.scope("", source)); err != nil {
+			return Service{}, err
+		}
+		s.Trusted = false
+		if err = tx.Commit(); err != nil {
+			return Service{}, err
+		}
+		m.changed(s)
+		m.inspect(&s)
+		return s, nil
 	}
 }
 
@@ -233,6 +256,7 @@ func (m *Manager) Delete(ctx context.Context, id string) error {
 	}
 	if err = tx.Commit(); err == nil {
 		m.runtime.Forget(id, "")
+		m.overrides.set(id, nil)
 		m.track(ctx, s)
 		m.changed(Service{ID: id, WorkspaceID: workspace})
 	}

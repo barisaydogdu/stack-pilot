@@ -37,7 +37,7 @@ main:has(> .logs-page) {
 .workspace-layout:has(.log-panel) .runtime-bar {
   padding: 5px 12px;
 }
-.workspace-layout:has(.log-panel) .tabs button {
+.workspace-layout:has(.log-panel) .tabs :is(button, a) {
   padding: 6px 0 8px;
 }
 .workspace-layout:has(.log-panel) .detail-head p {

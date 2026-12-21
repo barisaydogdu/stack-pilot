@@ -33,6 +33,8 @@ type active struct {
 	cleanup   bool
 	exclusive map[string]bool
 	members   map[string]bool
+	workspace string
+	whole     bool // a profile action shapes every launch in its workspace
 }
 
 type claim struct {
@@ -54,11 +56,12 @@ type Engine struct {
 	retained map[string]string
 	pinned   map[string]claim
 	external map[string]bool
+	profiled map[string]string // executions that a profile action started
 }
 
 func New(s *service.Manager) *Engine {
 	ctx, cancel := context.WithCancel(context.Background())
-	m := &Engine{ctx: ctx, cancel: cancel, services: s, hub: s.Logs().Hub, running: map[string]*active{}, auto: map[string]string{}, retained: map[string]string{}, pinned: map[string]claim{}, external: map[string]bool{}}
+	m := &Engine{ctx: ctx, cancel: cancel, services: s, hub: s.Logs().Hub, running: map[string]*active{}, auto: map[string]string{}, retained: map[string]string{}, pinned: map[string]claim{}, external: map[string]bool{}, profiled: map[string]string{}}
 	m.health = health.New(ctx, m.hub, 8)
 	s.Guard = m.manual
 	s.SaveLinks = func(ctx context.Context, tx *sql.Tx, n service.Service, edges []service.Relationship) error {
@@ -68,7 +71,7 @@ func New(s *service.Manager) *Engine {
 		}
 		return writeEdges(ctx, tx, snap, n.ID, edges)
 	}
-	sub := m.hub.Subscribe(ctx, events.Filter{Types: map[string]bool{"service.status.changed": true, "service.configuration.changed": true, "health.configuration.changed": true, "monitor.requested": true, "workspace.removed": true}})
+	sub := m.hub.Subscribe(ctx, events.Filter{Types: map[string]bool{"service.status.changed": true, "service.configuration.changed": true, "health.configuration.changed": true, "monitor.requested": true, "workspace.removed": true, "profile.updated": true, "profile.deleted": true, "profile.applied": true}})
 	m.wg.Go(func() {
 		defer sub.Close()
 		for {
@@ -132,11 +135,12 @@ func (m *Engine) sync(w string) {
 }
 
 func (m *Engine) viewLocked(s Snapshot) view {
-	v := view{runtime: map[string]process.Status{}, results: map[string]health.Result{}, automatic: map[string]string{}, claims: map[string][]string{}}
+	v := view{runtime: map[string]process.Status{}, results: map[string]health.Result{}, automatic: map[string]string{}, claims: map[string][]string{}, profiled: map[string]string{}}
 	for _, n := range s.Nodes {
 		r := m.services.Status(n)
 		v.runtime[n.ID] = r
 		v.automatic[n.ID] = m.auto[n.Resource()]
+		v.profiled[n.ID] = m.profiled[n.Resource()]
 		if pin := m.pinned[n.ID]; pin.execution == r.Execution && r.Active() {
 			v.claims[n.ID] = pin.targets
 		}
@@ -155,6 +159,9 @@ func (m *Engine) reserve(key string, a *active) error {
 		return service.InUse("Too many concurrent operations")
 	}
 	for _, other := range m.running {
+		if a.workspace != "" && a.workspace == other.workspace && (a.whole || other.whole) {
+			return service.InUse("Another operation is active in this workspace. Wait or cancel it first")
+		}
 		for id := range a.members {
 			if other.members[id] && (other.exclusive[id] || a.exclusive[id]) {
 				return service.InUse("An active operation needs this service. Wait or cancel it first")
@@ -172,6 +179,7 @@ func (m *Engine) manual(n service.Service, action string) (func(string), error) 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	key := rand.Text()
+	before := m.services.Status(n).Execution
 	a := &active{members: map[string]bool{n.Resource(): true}, exclusive: map[string]bool{n.Resource(): action != "start"}}
 	if err := m.reserve(key, a); err != nil {
 		return nil, err
@@ -182,13 +190,22 @@ func (m *Engine) manual(n service.Service, action string) (func(string), error) 
 		delete(m.running, key)
 		if result != "" {
 			delete(m.auto, n.Resource())
-			m.retained[n.Resource()] = m.services.Status(n).Execution
+			execution := m.services.Status(n).Execution
+			m.retained[n.Resource()] = execution
+			if action == "restart" && before != "" && m.profiled[n.Resource()] == before {
+				// Applying new values keeps the service under its profile.
+				m.profiled[n.Resource()] = execution
+			}
 		}
 	}, nil
 }
 
 func (m *Engine) preview(ctx context.Context, w string, r Request, execute bool) (any, error) {
-	s, err := m.read(ctx, w)
+	id := service.Active
+	if r.profile() {
+		id = r.Profile
+	}
+	s, err := m.under(ctx, w, id)
 	if err != nil {
 		return nil, err
 	}
@@ -201,22 +218,30 @@ func (m *Engine) preview(ctx context.Context, w string, r Request, execute bool)
 	if err != nil {
 		return nil, err
 	}
+	// Files and secrets are read before the engine lock is taken.
+	resolved, drift := m.inspect(ctx, s, r)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	v := m.viewLocked(s)
 	v.holds = m.holdsLocked(s, others, nil)
-	p, err := plan(s, r, v)
+	v.environment, v.drift = resolved, drift
+	var p Plan
+	if r.profile() {
+		p, err = profilePlan(s, r, v)
+	} else {
+		p, err = plan(s, r, v)
+	}
 	if err != nil {
 		return nil, err
 	}
 	if !execute {
 		return p, nil
 	}
-	a := &active{members: map[string]bool{}, exclusive: map[string]bool{}}
+	a := &active{members: map[string]bool{}, exclusive: map[string]bool{}, workspace: w, whole: r.profile()}
 	for _, step := range p.Steps {
 		resource := s.Nodes[step.ID].Resource()
 		a.members[resource] = true
-		a.exclusive[resource] = step.Intent == "stop" || step.Intent == "restart"
+		a.exclusive[resource] = step.Intent == "stop" || step.Intent == "restart" || step.Intent == "handoff"
 		if step.Review != nil && !step.Optional {
 			return nil, process.ErrTrust
 		}
@@ -224,6 +249,12 @@ func (m *Engine) preview(ctx context.Context, w string, r Request, execute bool)
 	op := Operation{Plan: p, Workspace: w, ID: rand.Text(), State: "running", Created: time.Now().UnixMilli()}
 	if err = m.reserve(op.ID, a); err != nil {
 		return nil, err
+	}
+	if r.applies() {
+		if err = m.services.SetApplied(context.WithoutCancel(ctx), w, r.Profile, "applying"); err != nil {
+			delete(m.running, op.ID)
+			return nil, err
+		}
 	}
 	run, cancel := context.WithCancel(m.ctx)
 	a.cancel = cancel

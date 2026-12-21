@@ -47,7 +47,12 @@ export function applyStatus(current: Runtime, snapshot: Runtime) {
     (snapshot.revision ?? 0) <= (current.revision ?? 0)
   )
     return current;
-  return { ...snapshot, restart_required: current.restart_required };
+  return {
+    ...snapshot,
+    restart_required: current.restart_required,
+    changed_keys: current.changed_keys,
+    configuration_state: current.configuration_state,
+  };
 }
 
 let selectScope: ((scope: string) => void) | undefined;
@@ -74,8 +79,16 @@ export function useRealtime(scope: string) {
       refresh = window.setTimeout(() => {
         refresh = undefined;
         if (active && active !== "*")
-          void client.invalidateQueries({ queryKey: ["runtime", active] });
+          // A new execution also changes which values await a restart.
+          for (const key of ["runtime", "environment"])
+            void client.invalidateQueries({ queryKey: [key, active] });
       }, 100);
+    }
+    function invalidateConfiguration(workspace: string) {
+      for (const key of ["environment", "profiles"])
+        void client.invalidateQueries({
+          queryKey: [key, ...(workspace ? [workspace] : [])],
+        });
     }
     function choose(next: string) {
       active = next;
@@ -135,6 +148,20 @@ export function useRealtime(scope: string) {
           queryKey: ["services", ...(e.workspace_id ? [e.workspace_id] : [])],
         });
         void client.invalidateQueries({ queryKey: ["workspaces"] });
+        invalidateConfiguration(e.workspace_id);
+      }
+      if (
+        e.type === "environment.updated" ||
+        e.type === "service.restart.required" ||
+        e.type.startsWith("profile.")
+      ) {
+        invalidateConfiguration(e.workspace_id);
+        synchronize();
+        // An applied profile can change the mode of a service.
+        if (e.type.startsWith("profile.appli"))
+          void client.invalidateQueries({
+            queryKey: ["services", e.workspace_id],
+          });
       }
       if (e.type.startsWith("docker.")) {
         // Ports and names resolve on the server, so reread both views.

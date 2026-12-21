@@ -131,6 +131,9 @@ export default function Wizard({
   const config: Config = {
     ...data,
     ...(parsed || { executable: "", arguments: [] }),
+    required_environment_files: data.required_environment_files?.filter((f) =>
+      data.environment_files.includes(f),
+    ),
   };
   const check = useQuery({
     queryKey: ["references", data.working_directory, data.environment_files],
@@ -208,7 +211,7 @@ export default function Wizard({
         setStep(
           ["execution_mode", "working_directory"].includes(key)
             ? 0
-            : /^(dependencies|endpoints|environment_files|browser_url)/.test(
+            : /^(dependencies|endpoints|(required_)?environment_files|browser_url)/.test(
                   key,
                 )
               ? 2
@@ -533,7 +536,10 @@ export default function Wizard({
             </label>
             <div>
               <strong>Environment files</strong>
-              <p>Only paths are saved. Values are never read or loaded.</p>
+              <p>
+                Files are read again at every start. Later files override
+                earlier ones. StackPilot saves only the paths.
+              </p>
             </div>
             {found && found.environment_files.length > 0 && (
               <div className="chips">
@@ -561,6 +567,31 @@ export default function Wizard({
               status={check.data}
               set={(v) => patch({ environment_files: v })}
             />
+            {data.environment_files.some(Boolean) && (
+              <div className="chips">
+                {data.environment_files.filter(Boolean).map((file) => (
+                  <label key={file} className="sp-check">
+                    <input
+                      type="checkbox"
+                      checked={
+                        !!data.required_environment_files?.includes(file)
+                      }
+                      onChange={(e) =>
+                        patch({
+                          required_environment_files: [
+                            ...(data.required_environment_files ?? []).filter(
+                              (f) => f !== file,
+                            ),
+                            ...(e.target.checked ? [file] : []),
+                          ],
+                        })
+                      }
+                    />
+                    Require {file}
+                  </label>
+                ))}
+              </div>
+            )}
           </>
         )}
         {step === 3 && (

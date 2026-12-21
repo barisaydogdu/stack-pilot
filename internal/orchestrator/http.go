@@ -11,10 +11,12 @@ import (
 
 	"stackpilot/internal/dependency"
 	"stackpilot/internal/docker"
+	"stackpilot/internal/environment"
 	"stackpilot/internal/events"
 	"stackpilot/internal/health"
 	"stackpilot/internal/httpapi"
 	"stackpilot/internal/process"
+	"stackpilot/internal/profile"
 	"stackpilot/internal/service"
 )
 
@@ -30,7 +32,17 @@ func reply(w http.ResponseWriter, status int, data any, err error) {
 	var cycle *dependency.Cycle
 	var used service.InUse
 	var container *docker.Error
+	var fields profile.Fields
+	var invalid *environment.Invalid
 	switch {
+	case errors.As(err, &fields):
+		httpapi.Error(w, 422, "profile_validation_failed", fields.Error(), fields)
+	case errors.As(err, &invalid):
+		httpapi.JSON(w, 422, map[string]any{"error": map[string]any{"code": "environment_invalid", "message": err.Error(), "problems": invalid.Problems}})
+	case errors.Is(err, profile.ErrMissing):
+		httpapi.Error(w, 404, "profile_not_found", err.Error(), nil)
+	case errors.Is(err, profile.ErrDuplicate):
+		httpapi.Error(w, 409, "profile_name_taken", err.Error(), map[string]string{"name": err.Error()})
 	case errors.As(err, &container):
 		httpapi.Error(w, container.Status, container.Code, container.Message, nil)
 	case errors.As(err, &cycle):
@@ -64,7 +76,11 @@ func (m *Engine) Register(r chi.Router) {
 				reply(w, status, res, err)
 				return
 			}
-			s, err := m.read(ctx, id)
+			read := m.base
+			if path == "health" {
+				read = m.read
+			}
+			s, err := read(ctx, id)
 			if err != nil {
 				reply(w, 0, nil, err)
 				return
@@ -124,6 +140,7 @@ func (m *Engine) Register(r chi.Router) {
 	r.Put(item+"dependencies", m.config)
 	r.Get(item+"dependents", m.config)
 	r.Post("/api/v1/health-checks/{id}/test", m.config)
+	m.registerProfiles(r)
 }
 
 func (m *Engine) operation(w http.ResponseWriter, r *http.Request) {
@@ -155,7 +172,13 @@ func (m *Engine) operation(w http.ResponseWriter, r *http.Request) {
 	}
 	req := op.Request
 	req.Revision = ""
-	if options.Failed {
+	if req.profile() {
+		// Applying again reuses completed steps and repeats only the rest.
+		req.IDs = nil
+		if req.Action == "profile_restart" {
+			req.Action = "profile_apply"
+		}
+	} else if options.Failed {
 		req.IDs = []string{}
 		for _, t := range op.Steps {
 			if t.Root && t.State != "succeeded" && t.State != "already_running" {
