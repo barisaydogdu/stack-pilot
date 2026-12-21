@@ -7,6 +7,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"stackpilot/internal/docker"
 	"stackpilot/internal/httpapi"
 	"stackpilot/internal/process"
 )
@@ -16,6 +17,7 @@ func Register(r chi.Router, m *Manager, logger *slog.Logger) {
 		var fields Fields
 		var used InUse
 		var launch process.LaunchError
+		var container *docker.Error
 		switch {
 		case err == nil:
 			if status == 204 {
@@ -23,6 +25,8 @@ func Register(r chi.Router, m *Manager, logger *slog.Logger) {
 			} else {
 				httpapi.JSON(w, status, result)
 			}
+		case errors.As(err, &container):
+			httpapi.Error(w, container.Status, container.Code, container.Message, nil)
 		case errors.As(err, &launch):
 			httpapi.Error(w, 422, "launch_failed", err.Error(), nil)
 		case errors.As(err, &used):
@@ -45,6 +49,7 @@ func Register(r chi.Router, m *Manager, logger *slog.Logger) {
 		}
 	}
 	m.registerRuntime(r, respond)
+	m.registerDocker(r, respond)
 	const collection = "/api/v1/workspaces/{id}/services"
 	const item = "/api/v1/services/{id}"
 	r.Get(collection, func(w http.ResponseWriter, r *http.Request) {

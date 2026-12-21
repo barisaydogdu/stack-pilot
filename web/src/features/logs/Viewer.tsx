@@ -249,7 +249,7 @@ export function Viewer({
           onChange={(e) => change({ stream: e.target.value })}
         >
           <option value="">All streams</option>
-          {["stdout", "stderr", "system"].map((l) => (
+          {["stdout", "stderr", "combined", "system"].map((l) => (
             <option key={l}>{l}</option>
           ))}
         </select>

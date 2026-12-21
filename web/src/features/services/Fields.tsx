@@ -2,6 +2,7 @@ import { Plus, Trash2 } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import { Options } from "./common";
 import { protocols, type Endpoint, type Detection } from "./model";
+import { portLabel, type Port } from "./docker";
 
 export function Suggestions({
   result,
@@ -54,10 +55,12 @@ export function Endpoints({
   values,
   set,
   ports,
+  published,
 }: {
   values: Endpoint[];
   set: (items: Endpoint[]) => void;
   ports: number[];
+  published?: Port[];
 }) {
   function update(index: number, changes: Partial<Endpoint>) {
     set(
@@ -69,6 +72,17 @@ export function Endpoints({
             : e,
       ),
     );
+  }
+  // Follow a container port instead of a host address that may change.
+  function follow(index: number, port: string) {
+    const p = published?.find((p) => p.container_port === port);
+    update(index, {
+      container_port: port,
+      ...(p && {
+        host: p.address || "127.0.0.1",
+        port: p.host_port || parseInt(port),
+      }),
+    });
   }
   return (
     <>
@@ -121,6 +135,7 @@ export function Endpoints({
             Host
             <input
               className="mono"
+              disabled={!!e.container_port}
               value={e.host}
               onChange={(ev) => update(i, { host: ev.target.value })}
             />
@@ -130,6 +145,7 @@ export function Endpoints({
             <input
               className="mono"
               type="number"
+              disabled={!!e.container_port}
               placeholder="8080"
               min="1"
               max="65535"
@@ -146,6 +162,36 @@ export function Endpoints({
               onChange={(ev) => update(i, { path: ev.target.value })}
             />
           </label>
+          {published && (
+            <label className="follow">
+              Published container port
+              <select
+                value={e.container_port ?? ""}
+                onChange={(ev) => follow(i, ev.target.value)}
+              >
+                <option value="">Fixed host address</option>
+                {e.container_port &&
+                  !published.some(
+                    (p) => p.container_port === e.container_port,
+                  ) && (
+                    <option value={e.container_port}>{e.container_port}</option>
+                  )}
+                {published
+                  .filter(
+                    (p, n) =>
+                      (p.host_port || p.dynamic) &&
+                      published.findIndex(
+                        (x) => x.container_port === p.container_port,
+                      ) === n,
+                  )
+                  .map((p) => (
+                    <option key={p.container_port} value={p.container_port}>
+                      {portLabel(p)}
+                    </option>
+                  ))}
+              </select>
+            </label>
+          )}
           <label className="sp-check">
             <input
               type="checkbox"

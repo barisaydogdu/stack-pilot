@@ -1,5 +1,6 @@
 import { request } from "../../services/api";
-import type { Service } from "./model";
+import { controllable, type Service } from "./model";
+import type { Container } from "./docker";
 import { useConnection } from "../realtime/client";
 import { useState, useEffect } from "react";
 import {
@@ -24,8 +25,12 @@ export type Runtime = {
     | "restarting"
     | "failed"
     | "exited"
+    | "paused"
+    | "missing"
+    | "unavailable"
     | "unknown";
-  ownership: "managed" | "external" | "unknown";
+  ownership: "managed" | "external" | "stackpilot" | "pre_existing" | "unknown";
+  container?: Container;
   pid: number | null;
   process_group_id: number | null;
   uptime_seconds: number | null;
@@ -78,8 +83,13 @@ export function uptime(seconds?: number | null) {
   if (minutes < 60) return minutes + "m " + (seconds % 60) + "s";
   return Math.floor(minutes / 60) + "h " + (minutes % 60) + "m";
 }
+// A live native process group, or a container that still holds resources.
+export const active = (r?: Runtime) =>
+  !!r?.pid ||
+  ["running", "paused", "restarting"].includes(r?.container?.state ?? "");
 export function label(s: Service, r?: Runtime) {
   if (s.execution_mode === "external") return "External";
+  if (r?.state === "unavailable") return "Docker unavailable";
   return r ? r.state.charAt(0).toUpperCase() + r.state.slice(1) : "Unavailable";
 }
 export function useRuntime(id: string, items: Service[], details: string) {
@@ -108,7 +118,7 @@ export function useRuntime(id: string, items: Service[], details: string) {
   const byId = new Map(
     (query.isError ? [] : query.data)?.map((r) => [
       r.service_id,
-      r.pid && r.started_at
+      active(r) && r.started_at
         ? {
             ...r,
             uptime_seconds: Math.max(
@@ -120,7 +130,7 @@ export function useRuntime(id: string, items: Service[], details: string) {
     ]),
   );
   const chosen = items.filter(
-    (s) => selected.includes(s.id) && s.execution_mode === "local",
+    (s) => selected.includes(s.id) && controllable(s),
   );
   const mutation = useMutation({
     mutationFn: async ({ action, scope, targets, review }: Intent) => {

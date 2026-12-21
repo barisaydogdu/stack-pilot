@@ -6,7 +6,7 @@ import (
 
 func impact(p *Plan, s Snapshot, v view, id string, roots map[string]bool) {
 	for key := range s.Closure([]string{id}, true) {
-		if !roots[key] && v.runtime[key].PID != nil {
+		if !roots[key] && v.runtime[key].Active() {
 			p.Warnings = append(p.Warnings, s.Nodes[key].Name+" depends on "+s.Nodes[id].Name+" and may lose connectivity")
 		}
 	}
@@ -27,7 +27,7 @@ func links(s Snapshot, v view, id string) []string {
 func protect(s Snapshot, v view, candidates, explicit map[string]bool) {
 	var queue []string
 	for id, r := range v.runtime {
-		if r.PID != nil && !candidates[id] {
+		if r.Active() && !candidates[id] {
 			queue = append(queue, id)
 		}
 	}
@@ -59,17 +59,31 @@ func shutdownPlan(s Snapshot, p Plan, v view, order []string, roots map[string]b
 			queue = queue[1:]
 			for _, target := range links(s, v, id) {
 				r := v.runtime[target]
-				if !stop[target] && r.PID != nil && r.Execution != "" && v.automatic[target] == r.Execution {
+				if n := s.Nodes[target]; !stop[target] && r.Active() && r.Execution != "" && v.automatic[target] == r.Execution && (n.Docker == nil || keep(n, v) == "") {
 					stop[target] = true
 					queue = append(queue, target)
 				}
 			}
 		}
 		protect(s, v, stop, roots)
+	case "stop_all":
+		for id, n := range s.Nodes {
+			if n.Docker != nil && v.runtime[id].Active() && keep(n, v) == "" {
+				stop[id] = true
+			}
+		}
+		protect(s, v, stop, roots)
 	}
+	for id := range stop {
+		if n := s.Nodes[id]; n.Docker != nil && !roots[id] && keep(n, v) != "" {
+			delete(stop, id)
+		}
+	}
+	preserved(s, &p, v, stop, roots)
+	warn(&p, s, v, roots)
 	for _, id := range slices.Backward(order) {
 		n := s.Nodes[id]
-		if !stop[id] || n.Mode != "local" || v.runtime[id].PID == nil && !roots[id] {
+		if !stop[id] || !lifecycle(n) || !v.runtime[id].Active() && !roots[id] {
 			p.Excluded = append(p.Excluded, id)
 			continue
 		}
@@ -77,6 +91,9 @@ func shutdownPlan(s Snapshot, p Plan, v view, order []string, roots map[string]b
 			impact(&p, s, v, id, stop)
 		}
 		t := Step{ID: id, Name: n.Name, Root: roots[id], Intent: "stop", Mode: n.Mode, Shared: s.Shared(id), State: "pending"}
+		if n.Docker != nil && !n.Docker.Managed() {
+			t.Problem = "Monitor Only containers are never stopped"
+		}
 		for _, d := range s.In[id] {
 			if d.Blocking() && stop[d.Source] {
 				t.Needs = append(t.Needs, d)
@@ -88,27 +105,39 @@ func shutdownPlan(s Snapshot, p Plan, v view, order []string, roots map[string]b
 }
 
 func (q *scheduler) rollback() {
+	others, err := q.neighbors(q.ctx, q.Snapshot)
 	q.mu.Lock()
 	v := q.viewLocked(q.Snapshot)
+	v.holds = q.holdsLocked(q.Snapshot, others, q.running[q.op.ID])
 	candidates := map[string]bool{}
 	a := q.running[q.op.ID]
 	for id, execution := range q.created {
 		if execution == "" || v.runtime[id].Execution != execution {
 			continue
 		}
-		if v.automatic[id] != execution || q.retained[id] == execution {
+		if v.automatic[id] != execution || q.retained[q.Nodes[id].Resource()] == execution {
 			continue
+		}
+		if n := q.Nodes[id]; n.Docker != nil {
+			reason := keep(n, v)
+			if err != nil {
+				reason = "Shared usage could not be verified"
+			}
+			if reason != "" {
+				q.op.Warnings = append(q.op.Warnings, n.Name+" stays running. "+reason)
+				continue
+			}
 		}
 		candidates[id] = true
 		for _, other := range q.running {
-			if other != a && other.members[id] {
+			if other != a && other.members[q.Nodes[id].Resource()] {
 				delete(candidates, id)
 			}
 		}
 	}
 	protect(q.Snapshot, v, candidates, nil)
 	for id := range candidates {
-		a.exclusive[id] = true
+		a.exclusive[q.Nodes[id].Resource()] = true
 	}
 	q.mu.Unlock()
 	order, _ := q.Order(q.IDs)
@@ -116,7 +145,7 @@ func (q *scheduler) rollback() {
 		if !candidates[id] {
 			continue
 		}
-		if _, err := q.services.Execute(q.ctx, q.Nodes[id], "stop"); err != nil {
+		if _, err := q.services.Release(q.ctx, q.Nodes[id], q.created[id]); err != nil {
 			q.op.Warnings = append(q.op.Warnings, "Cleanup stopped at "+q.Nodes[id].Name+". "+err.Error())
 			break
 		}

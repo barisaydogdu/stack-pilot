@@ -55,3 +55,7 @@ Example POST for a manually started database, substituting actual IDs from the w
 ```
 
 Use an empty target_endpoint_id for Running. The timeout range is 100–600000 ms. A blocking cycle returns HTTP 422 with error.code circular_dependency, error.cycle, error.service_ids and guidance in error.message. See [orchestration](orchestration.md) for execution, historical claims and practical configurations.
+
+## Containers
+
+A container can be the target of any relationship. Running requires a running container and, when Docker Health Check is selected, a healthy one. Ready requires the endpoint check. `auto_start` on the edge takes effect only if the container is Managed with Automatic startup on. Otherwise the consumer waits for someone to start the container, up to the startup timeout. A missing container fails immediately.

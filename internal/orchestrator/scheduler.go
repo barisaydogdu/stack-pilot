@@ -35,15 +35,17 @@ type scheduler struct {
 	next     time.Time
 	demand   map[string]bool
 	invalid  bool
+	stopping map[string]bool // stop steps, whose own needs no longer count
 }
 
 func (m *Engine) run(ctx context.Context, s Snapshot, op Operation) {
 	op.Steps = slices.Clone(op.Steps)
 	op.Warnings = slices.Clone(op.Warnings)
-	q := &scheduler{Engine: m, Snapshot: s, op: op, steps: map[string]*Step{}, gates: map[string]*gate{}, created: map[string]string{}, launched: map[string]bool{}, results: make(chan completion, m.services.Parallelism())}
+	q := &scheduler{Engine: m, Snapshot: s, op: op, steps: map[string]*Step{}, gates: map[string]*gate{}, created: map[string]string{}, launched: map[string]bool{}, stopping: map[string]bool{}, results: make(chan completion, m.services.Parallelism())}
 	for i := range op.Steps {
 		t := &op.Steps[i]
 		q.steps[t.ID] = t
+		q.stopping[t.ID] = t.Intent == "stop"
 		for _, d := range t.Gates {
 			q.gates[d.ID] = &gate{}
 		}
@@ -124,7 +126,7 @@ func (q *scheduler) finish(t *Step, state, msg string) {
 		t.Started = t.Finished
 	}
 	q.op.Done++
-	if state == "succeeded" || state == "already_running" || state == "satisfied" {
+	if state == "succeeded" || state == "already_running" || state == "satisfied" || state == "preserved" {
 		q.op.Successful++
 	} else if t.Optional && state != "cancelled" {
 		q.op.Warnings = append(q.op.Warnings, "Optional "+t.Name+" unavailable. "+msg)
@@ -195,9 +197,15 @@ func (q *scheduler) advance(ctx context.Context, t *Step) {
 			t.Message = ""
 			t.Attempts++
 			q.workers++
-			n := q.Nodes[t.ID]
+			n, root := q.Nodes[t.ID], t.Root
 			go func() {
-				result, err := q.services.Execute(ctx, n, action)
+				var result string
+				var err error
+				if n.Docker != nil && action == "stop" && !root {
+					result, err = q.release(ctx, n)
+				} else {
+					result, err = q.services.Execute(ctx, n, action)
+				}
 				q.results <- completion{n.ID, result, err}
 			}()
 			return
@@ -209,21 +217,28 @@ func (q *scheduler) advance(ctx context.Context, t *Step) {
 func (q *scheduler) available(d dependency.Edge) bool {
 	n := q.Nodes[d.Target]
 	r := q.services.Status(n)
-	if n.Mode == "local" && r.State != "running" {
+	if lifecycle(n) && r.State != "running" {
 		return false
 	}
 	if d.Condition == "running" {
-		return true
+		return up(n, r)
 	}
-	h := q.health.Result(q.target(q.Checks[d.Endpoint], r))
+	if _, ok := q.services.Address(n, q.Endpoints[d.Endpoint]); !ok {
+		return false
+	}
+	h := q.health.Result(q.target(q.Snapshot, q.Checks[d.Endpoint], r))
 	return h.State == "healthy" && h.Error == "" && h.At.UnixMilli() >= q.op.Created
 }
 
 func (q *scheduler) observe(t *Step) {
 	n := q.Nodes[t.ID]
 	r := q.services.Status(n)
-	if n.Mode == "local" && r.State != "running" && t.Intent != "check" {
-		q.finish(t, "failed", "Process is "+r.State+". Inspect its logs")
+	if lifecycle(n) && r.State != "running" && t.Intent != "check" {
+		kind := "Process"
+		if n.Docker != nil {
+			kind = "Container"
+		}
+		q.finish(t, "failed", kind+" is "+r.State+". Inspect its logs")
 		return
 	}
 	var pending []string
@@ -251,18 +266,27 @@ func (q *scheduler) observe(t *Step) {
 			continue
 		}
 		g.ready = false
-		reason := "managed process"
+		reason, dead := waiting(n, r)
 		if d.Condition == "ready" {
-			ep := q.Endpoints[d.Endpoint]
-			reason = fmt.Sprintf("%s at %s:%d", ep.Name, ep.Host, ep.Port)
-			h := q.health.Result(q.target(q.Checks[d.Endpoint], r))
+			ep, published := q.services.Address(n, q.Endpoints[d.Endpoint])
+			if n.Docker == nil || r.State == "running" {
+				// An endpoint gate replaces the container's own Docker health.
+				reason, dead = fmt.Sprintf("%s at %s:%d", ep.Name, ep.Host, ep.Port), ""
+			}
+			if !published {
+				dead = "Container port " + ep.Container + " has no published host port"
+			}
+			h := q.health.Result(q.target(q.Snapshot, q.Checks[d.Endpoint], r))
 			if h.Error != "" {
 				reason += " · " + h.Error
 			}
 			q.demand[d.Endpoint] = true
 		}
-		if time.Now().After(g.deadline) {
-			g.failure = fmt.Sprintf("Timeout after %d ms waiting for %s", g.deadline.UnixMilli()-t.Started, reason)
+		if dead != "" || time.Now().After(g.deadline) {
+			g.failure = dead
+			if dead == "" {
+				g.failure = fmt.Sprintf("Timeout after %d ms waiting for %s", g.deadline.UnixMilli()-t.Started, reason)
+			}
 			if t.Mode == "external" {
 				g.failure += ". Managed externally. Start it manually or edit the endpoint."
 			}
@@ -307,6 +331,10 @@ func (q *scheduler) complete(c completion) {
 		return
 	}
 	if t.Intent == "stop" {
+		if reason, ok := strings.CutPrefix(c.result, "preserved: "); ok {
+			q.finish(t, "preserved", reason)
+			return
+		}
 		q.finish(t, "succeeded", "")
 		return
 	}
@@ -314,9 +342,11 @@ func (q *scheduler) complete(c completion) {
 	r := q.services.Status(q.Nodes[c.id])
 	if c.result == "started" || c.result == "restarted" {
 		q.created[c.id] = r.Execution
+		resource := q.Nodes[c.id].Resource()
 		q.mu.Lock()
-		if q.retained[c.id] != r.Execution {
-			q.auto[c.id] = r.Execution
+		// A restart does not adopt a container that was already running.
+		if q.retained[resource] != r.Execution && (r.Container == nil || r.Ownership == "stackpilot") {
+			q.auto[resource] = r.Execution
 		}
 		q.mu.Unlock()
 	} else {
@@ -331,23 +361,25 @@ func (q *scheduler) finalize(ctx context.Context) {
 	cleanup := ctx.Err() != nil && a.cleanup
 	failed, success := false, false
 	for _, t := range q.op.Steps {
-		ok := t.State == "succeeded" || t.State == "already_running" || t.State == "satisfied"
+		ok := t.State == "succeeded" || t.State == "already_running" || t.State == "satisfied" || t.State == "preserved"
 		if t.Root && ok {
 			success = true
 		}
 		if !ok && !t.Optional {
 			failed = true
 		}
-		if t.Intent == "stop" || t.Mode != "local" {
+		if t.Intent == "stop" || !lifecycle(q.Nodes[t.ID]) {
 			continue
 		}
 		r := q.services.Status(q.Nodes[t.ID])
 		if r.State != "running" {
 			continue
 		}
-		if t.Root && !cleanup {
-			delete(q.auto, t.ID)
-			q.retained[t.ID] = r.Execution
+		// Start All leaves containers eligible for their shutdown policy.
+		if t.Root && !cleanup && !(q.op.all && r.Container != nil) {
+			resource := q.Nodes[t.ID].Resource()
+			delete(q.auto, resource)
+			q.retained[resource] = r.Execution
 		}
 		pin := q.pinned[t.ID]
 		if pin.execution != r.Execution {

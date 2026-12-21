@@ -34,13 +34,21 @@ Retain sanitized output in memory within configurable count and byte limits. Rep
 
 Persist [typed dependency relationships](docs/dependency-engine.md) and [health checks](docs/health-checks.md). Resolve multi-root plans, reject blocking cycles, review trusted commands and start independent native branches within bounded parallelism. Wait on managed runtime or fresh endpoint evidence. Support optional warnings, communication-only links, manual External targets, continuous health, cancellation, retry and shared dependency cleanup. The dashboard keeps operation progress, dependency health, logs and process status separate. See the [operation contract](docs/orchestration.md).
 
-## Planned product, phases 6–12
+## Implemented in Phase 6
+
+Register existing containers of an optional local Docker Engine as services. Bind each registration to the engine and full container ID. Observe state, Docker health, published ports and logs. Keep Monitor Only as the default and require separate permission for lifecycle, automatic startup and automatic shutdown. Combine containers and native services in one plan. Preserve containers that are shared, manually started or not verifiably started by StackPilot. Report an unreachable engine and a missing container as distinct states. See [Docker integration](docs/docker-integration.md).
+
+## Planned product, phases 7–12
 
 - One owned Go process can serve HTTP, gRPC and WebSocket together. Extend the existing per-endpoint checks with connection settings and environment mappings.
 - Model gRPC clients, RabbitMQ publishers, Redis clients, PostgreSQL clients and WebSocket clients as connection configurations on relationships. Only a standalone executable merits its own managed service. Servers can run independently.
 - A relationship specifies source service, target service, target endpoint, protocol, required or optional status, startup condition, connection configuration, environment variable mapping and readiness timeout. Separate communication from startup gates. Recursively resolve and share dependencies, reject cycles among blocking edges, start independent branches concurrently and wait for required conditions. Optional failures may degrade health or produce warnings while allowing startup.
 - Keep runtime and health independent. See [architecture](docs/architecture.md) for the probe matrix.
-- Manage PostgreSQL, MySQL, MongoDB, Redis, Valkey, RabbitMQ, Kafka, MinIO, Nginx and custom infrastructure via native processes, Docker Engine containers, Docker Compose services or externally managed dependencies.
+- Manage PostgreSQL, MySQL, MongoDB, Redis, Valkey, RabbitMQ, Kafka, MinIO, Nginx and custom infrastructure via native processes, existing Docker containers or externally managed dependencies.
 - Extend external endpoint observation with IDE workflows and launch Go through Delve for debugger attachment.
 - Manage environment variables and development profiles, import and export portable YAML, visualize relationships with React Flow, inspect CPU, memory, uptime, ports, process and Git information. Mix local, remote and HTTP mock services.
 - Provide a CLI for workspace and service operations with the same validation and lifecycle rules, a distributable executable with embedded assets, a demo microservice workspace, CI and release documentation. No demo data in normal user storage.
+
+## Optional future enhancements
+
+Docker Compose project management, image management and container creation are not implemented and have no assigned phase.

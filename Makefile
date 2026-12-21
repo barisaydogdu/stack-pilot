@@ -30,7 +30,8 @@ lint:
 	npm --prefix web run typecheck
 
 e2e: build-backend
+	go build -o bin/fakedocker ./internal/docker/dockertest/fakedocker
 	npm --prefix web run e2e
 
 clean:
-	rm -rf bin/stackpilot web/dist web/coverage web/test-results web/playwright-report
+	rm -rf bin/stackpilot bin/fakedocker web/dist web/coverage web/test-results web/playwright-report

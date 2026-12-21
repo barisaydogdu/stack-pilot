@@ -11,6 +11,7 @@ import (
 
 	"stackpilot/internal/config"
 	"stackpilot/internal/database"
+	"stackpilot/internal/docker"
 	"stackpilot/internal/events"
 	"stackpilot/internal/filesystem"
 	"stackpilot/internal/logstream"
@@ -46,7 +47,10 @@ func Run(ctx context.Context, logger *slog.Logger) error {
 	}
 	logs := logstream.New(events.New(), cfg.Logs, token)
 	processes := process.NewWithLogs(roots, cfg.StopTimeout, cfg.Parallel, logs)
-	srv := server.New(cfg.Port, logger, workspace.NewService(workspace.NewRepository(db), processes), service.New(db, roots, processes), roots, token)
+	services := service.New(db, roots, processes)
+	containers := docker.New(logs, cfg.DockerSockets)
+	services.AttachDocker(containers)
+	srv := server.New(cfg.Port, logger, workspace.NewService(workspace.NewRepository(db), processes), services, roots, token)
 	defer srv.Engine.Close()
 	listener, err := net.Listen("tcp", srv.Addr)
 	if err != nil {
@@ -67,6 +71,8 @@ func Run(ctx context.Context, logger *slog.Logger) error {
 	go func() { httpDone <- srv.Shutdown(shutdown) }()
 	srv.Engine.Close()
 	cleanup := processes.Shutdown(shutdown)
+	// Containers outlive the backend. Only monitoring and log readers stop.
+	cleanup = errors.Join(cleanup, containers.Close(shutdown))
 	eventsErr := srv.CloseEvents(shutdown)
 	httpErr := <-httpDone
 	if httpErr != nil {

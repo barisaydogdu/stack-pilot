@@ -23,6 +23,8 @@ type Endpoint struct {
 	Port     int    `json:"port"`
 	Path     string `json:"path"`
 	Primary  bool   `json:"is_primary"`
+	// Container links a Docker endpoint such as 5432/tcp to its live host port.
+	Container string `json:"container_port,omitempty"`
 }
 
 type Reference struct {
@@ -47,15 +49,32 @@ type Config struct {
 	Enabled          bool       `json:"enabled"`
 }
 
+// DockerConfig stores permissions and identity, never observed runtime state.
+type DockerConfig struct {
+	Engine       string `json:"engine_id"`
+	Container    string `json:"container_id"`
+	Name         string `json:"container_name"`
+	Image        string `json:"image_reference"`
+	Management   string `json:"management_mode"`
+	AutoStart    bool   `json:"auto_start"`
+	AutoStop     bool   `json:"auto_stop"`
+	StopTimeout  *int   `json:"stop_timeout_seconds"`
+	Logs         bool   `json:"collect_logs"`
+	NativeHealth bool   `json:"native_health"`
+}
+
+func (c *DockerConfig) Managed() bool { return c.Management == "managed" }
+
 type Service struct {
 	Config
-	Trusted          bool        `json:"trusted"`
-	ID               string      `json:"id"`
-	WorkspaceID      string      `json:"workspace_id"`
-	CreatedAt        time.Time   `json:"created_at"`
-	UpdatedAt        time.Time   `json:"updated_at"`
-	DirectoryMissing bool        `json:"directory_missing"`
-	References       []Reference `json:"environment_references"`
+	Docker           *DockerConfig `json:"docker,omitempty"`
+	Trusted          bool          `json:"trusted"`
+	ID               string        `json:"id"`
+	WorkspaceID      string        `json:"workspace_id"`
+	CreatedAt        time.Time     `json:"created_at"`
+	UpdatedAt        time.Time     `json:"updated_at"`
+	DirectoryMissing bool          `json:"directory_missing"`
+	References       []Reference   `json:"environment_references"`
 }
 
 type Changes struct {

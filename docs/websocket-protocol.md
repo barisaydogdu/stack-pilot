@@ -59,3 +59,15 @@ The same subscription accepts these additional names. Scope by workspace for com
 | orchestration.progress, orchestration.completed, orchestration.failed, orchestration.cancelled | operation_id, state, done and successful |
 
 The native operation events are still emitted for each lifecycle call. Orchestration IDs refer to the enclosing plan. Unknown event types on an unfiltered subscription can be ignored. Recover snapshots with GET /api/v1/workspaces/{id}/operations and /health after acknowledgement or a gap.
+
+## Phase 6 events
+
+`service.status.changed` also reports containers, with `execution_mode` set to `docker` and an approved `container` object. These names are additional.
+
+| Event | Data |
+| --- | --- |
+| docker.availability.changed | state and message, sent to workspaces with registered containers |
+| docker.container.updated | container_id and ports |
+| docker.container.renamed | container_id, from and to |
+| docker.container.missing | container_id and name |
+| docker.health.changed | container_id, health and previous |

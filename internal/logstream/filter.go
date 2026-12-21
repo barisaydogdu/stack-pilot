@@ -47,7 +47,7 @@ func ParseQuery(v url.Values) (Query, error) {
 					return q, ErrFilter
 				}
 			case "stream":
-				if s != "stdout" && s != "stderr" && s != "system" {
+				if s != "stdout" && s != "stderr" && s != "combined" && s != "system" {
 					return q, ErrFilter
 				}
 			case "format":

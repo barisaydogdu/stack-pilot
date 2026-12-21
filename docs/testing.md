@@ -80,3 +80,25 @@ go test -count=1 -v -run TestDisposableServers ./internal/health
 Each enabled test generates private credentials, starts a server on an ephemeral loopback port with temporary storage, checks success and invalid-password rejection, and cleans up the foreground group. Missing binaries are reported as skips. These integration tests need no Docker.
 
 Playwright exercises actual Node foreground commands with randomized local ports, an externally managed HTTP listener, delayed and failed readiness, an optional missing executable, parallel branches, shared cleanup, cancellation, cycle diagnostics, logs, reload, form validation and measured connection results. Set STACKPILOT_SCREENSHOTS to an existing temporary directory to inspect the compact progress panel, health columns and log dock at 1366×768, 1440×900 and 1920×1080. See [results and limits](../PROGRESS.md).
+
+## Phase 6 verification
+
+Standard tests never contact Docker. `internal/docker/dockertest` implements the needed Engine API on a private Unix socket and the real SDK connects to it. It simulates health, ports, TTY and multiplexed logs, unreadable logging drivers, renames, removal, external restarts and daemon outages. Its results do not prove behavior of a real engine.
+
+```sh
+go test -race ./internal/docker ./internal/orchestrator
+go test -race -run TestDocker ./internal/server
+make e2e
+npm --prefix web run e2e -- docker.spec.ts
+```
+
+`make e2e` builds `bin/fakedocker`, a line-based control program for the same fake engine. Every browser fixture points STACKPILOT_DOCKER_SOCKET at its temporary directory.
+
+The real engine test is opt-in. It needs an image that is already present and offers `sh` and `httpd`. It never pulls. It creates one container named `stackpilot-test-…` with the label `stackpilot.test=true` on a random loopback port, and removes only that container ID.
+
+```sh
+docker pull busybox:1.37
+STACKPILOT_DOCKER_INTEGRATION=1 go test ./internal/docker -run RealEngine -v
+```
+
+Use STACKPILOT_DOCKER_TEST_IMAGE for another image and STACKPILOT_DOCKER_SOCKET for another engine. A missing engine or image is reported as a skip.

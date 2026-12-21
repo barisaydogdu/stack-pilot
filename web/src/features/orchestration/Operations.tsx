@@ -5,7 +5,13 @@ import { Button } from "../../components/ui/button";
 import { request } from "../../services/api";
 import { useActions } from "../workspaces/actions";
 import { Modal } from "../services/common";
-import { command, mapping, type Service } from "../services/model";
+import {
+  command,
+  controllable,
+  mapping,
+  type Service,
+} from "../services/model";
+import { active } from "../services/runtime";
 import type { Run } from "../services/ServiceDetails";
 import { useFlow, type Operation } from "./useFlow";
 const title: Record<string, string> = {
@@ -20,7 +26,7 @@ export function FlowActions({ item, run }: { item: Service; run: Run }) {
   const f = useFlow();
   const r = f.controls.byId.get(item.id);
   const ids = [item.id];
-  const local = item.execution_mode === "local";
+  const local = controllable(item);
   return (
     <>
       <Menu.Item onSelect={() => run("dependencies", item)}>
@@ -28,7 +34,9 @@ export function FlowActions({ item, run }: { item: Service; run: Run }) {
         View Dependencies
       </Menu.Item>
       <Menu.Item onSelect={() => run("health", item)}>
-        {local ? "Health Checks" : "Check Availability"}
+        {item.execution_mode === "external"
+          ? "Check Availability"
+          : "Health Checks"}
       </Menu.Item>
       {local && (
         <>
@@ -40,7 +48,7 @@ export function FlowActions({ item, run }: { item: Service; run: Run }) {
             Start with Dependencies
           </Menu.Item>
           <Menu.Item
-            disabled={!item.enabled || !!r?.pid}
+            disabled={!item.enabled || active(r)}
             onSelect={() => f.only(item)}
           >
             Start Only
@@ -54,7 +62,7 @@ export function FlowActions({ item, run }: { item: Service; run: Run }) {
           >
             Restart with Dependency Checks
           </Menu.Item>
-          {r?.pid &&
+          {active(r) &&
             (["stop", "stop_unused", "stop_dependents"] as const).map((k) => (
               <Menu.Item key={k} onSelect={() => f.preview(k, ids)}>
                 {k === "stop" ? "Stop Only" : title[k]}
@@ -193,6 +201,16 @@ export function Preview({ run }: { run: Run }) {
             </details>
           );
         })}
+        {!!p.preserved?.length && (
+          <div className="flow-card">
+            <strong>Containers that keep running</strong>
+            {p.preserved.map((c) => (
+              <p key={c.service_id}>
+                {c.name} · {c.reason}
+              </p>
+            ))}
+          </div>
+        )}
         {!!p.excluded?.length && (
           <details>
             <summary>
@@ -207,6 +225,14 @@ export function Preview({ run }: { run: Run }) {
               </p>
             ))}
           </details>
+        )}
+        {p.steps.some(
+          (t) => t.execution_mode === "docker" && t.intent !== "check",
+        ) && (
+          <p>
+            Containers are started, stopped or restarted in place. StackPilot
+            never deletes a container, image, volume or network.
+          </p>
         )}
         {review && (
           <p>

@@ -123,7 +123,7 @@ See [queue ownership and shutdown](realtime-events.md) and [retention, cursors a
 | Concept | Responsibility | Phase |
 | --- | --- | --- |
 | Service category | Describes the role, independent of deployment | 2 |
-| Execution mode | Chooses native, container, Compose, external or debug lifecycle | 2, 3, 6, 7 |
+| Execution mode | Chooses native, existing container, external or debug lifecycle | 2, 3, 6, 7 |
 | Communication protocol | Describes traffic at a connection or endpoint | 2 |
 | Network endpoint | Named address, port, protocol, settings and optional probe | 2, 5 |
 | Dependency relationship | Directs connections and optionally gates startup | 5 |
@@ -142,4 +142,16 @@ The composition root attaches an orchestrator to the authenticated Chi router an
 - [Probe matrix](health-checks.md) covers process gates, HTTP, TCP, gRPC, WebSocket, PostgreSQL, Redis, Valkey and RabbitMQ. A worker can use Running without a health check.
 - [Real-time events](realtime-events.md) covers cache invalidation and reconnect. The dashboard uses the existing log dock and service drawer.
 
-Container ownership, IDE launching, profiles, environment mappings and an interactive graph remain future phases.
+IDE launching, profiles, environment mappings and an interactive graph remain future phases.
+
+## Phase 6 containers
+
+`internal/docker` is a second runtime beside `internal/process`. It holds the only Docker client, one event reader and one log reader per collected container. It caches a snapshot per physical container and publishes through the existing event hub and log store. Both runtimes return the same status type, so the API, health engine, planner and viewer have one model.
+
+- The service manager selects the runtime by execution mode. It stores registrations from migration 005 and enforces permissions. The docker package never reads SQLite. It receives targets through a small store interface.
+- The orchestrator reserves resources instead of services. A native service is its own resource. Services that register one container share a resource across workspaces.
+- Inspections carry a ticket. An older response cannot replace a newer state. A committed lifecycle call finishes and is observed even if the browser disconnects.
+- Shutdown closes the event and log readers after native processes stop. It issues no container lifecycle call.
+- The app starts normally when no engine exists. Connection attempts run in the background with bounded backoff.
+
+See [Docker integration](docker-integration.md) for behavior and limits.

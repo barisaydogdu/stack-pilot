@@ -46,7 +46,7 @@ If 9473 is occupied, run `STACKPILOT_PORT=9480 make dev`. Use the same value in 
 5. Add named endpoints as needed. A Go backend can have HTTP on 8080 and gRPC on 50051. A frontend may use HTTP on 5173. Workers can omit endpoints. Check your actual port choices separately. StackPilot compares saved mappings only.
 6. Select environment filenames explicitly or enter project-relative paths. Their order is saved. StackPilot checks existence without reading values. Review and click **Save Service**.
 
-For a project launched by an IDE or a terminal, select **External Service**. The directory and command are optional. StackPilot never adopts or signals External services. **Disable** prevents starting or restarting a Local service. It leaves an existing process available to stop explicitly. External services support explicitly configured endpoint checks. Docker lifecycle and environment injection remain planned.
+For a project launched by an IDE or a terminal, select **External Service**. The directory and command are optional. StackPilot never adopts or signals External services. **Disable** prevents starting or restarting a Local service. It leaves an existing process available to stop explicitly. External services support explicitly configured endpoint checks. Environment injection remains planned.
 
 The browser starts at the workspace root if permitted and available, otherwise at home. By default the backend allows the current home directory. Add existing absolute project roots outside home with a colon-separated list and restart the backend.
 
@@ -77,6 +77,12 @@ Select **Start with Dependencies** or **Preview Startup Plan** from the service 
 
 Follow the [multi-service walkthrough](docs/orchestration.md) for shared PostgreSQL, RabbitMQ, Valkey and an IDE-launched service. See [relationship rules](docs/dependency-engine.md) and [health check configuration and credentials](docs/health-checks.md). Additional private IP targets require explicit STACKPILOT_PROBE_IPS configuration.
 
+## Use existing Docker containers
+
+Docker is optional. Choose **Add Service → Docker Container** to register containers that already exist on your local engine, such as PostgreSQL, RabbitMQ or Valkey. New registrations are **Monitor Only**. Select **Managed** to allow start, stop and restart. Automatic startup and automatic shutdown are separate choices, and shutdown is off by default. Native services can then depend on containers in the same startup plan, and container logs appear in the same viewer.
+
+StackPilot never creates or deletes containers, starts Docker or changes permissions. Check **Settings → Docker Integration** for the connection. Set `STACKPILOT_DOCKER_SOCKET` to an absolute Unix socket path if discovery picks the wrong one. See [Docker integration](docs/docker-integration.md).
+
 ## Monitor services
 
 The workspace dashboard streams live runtime state and a resizable log dock. Open a service menu and choose **View Logs**. Use the selector for several services or split the view to compare two searches. Click a request ID to correlate matching entries. Open **Logs** inside a workspace or **Global Logs** in the sidebar for a larger viewer. Inspect a row for structured JSON and sanitized text. Export the current filters as text, JSON or JSON Lines.
@@ -86,6 +92,7 @@ History survives reloads and service restarts in memory until eviction, metadata
 ## Code map
 
 - `internal/process` owns Linux process groups. `internal/logstream` frames, sanitizes and retains output. `internal/events` orders publications and manages subscriber queues.
+- `internal/docker` owns the optional Docker connection, container state, events and log readers.
 - `cmd/stackpilot` handles signals and starts `internal/app`.
 - `internal/config`, `internal/database` and `migrations` manage local storage.
 - `internal/server`, `internal/httpapi`, `internal/workspace` and `internal/service` implement the [API](docs/architecture.md). The filesystem, discovery and command packages handle local configuration input.

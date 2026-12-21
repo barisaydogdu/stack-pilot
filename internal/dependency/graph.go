@@ -57,12 +57,12 @@ func New(items []service.Service, edges []Edge) (*Graph, error) {
 			return nil, fmt.Errorf("Invalid relationship type or startup condition")
 		case d.Timeout < 100 || d.Timeout > 600000:
 			return nil, fmt.Errorf("Startup timeout must be 100–600000 ms")
-		case d.Auto && (b.Mode != "local" || d.Kind == "informational"):
-			return nil, fmt.Errorf("Only local startup dependencies support auto-start")
+		case d.Auto && (b.Mode != "local" && b.Mode != "docker" || d.Kind == "informational"):
+			return nil, fmt.Errorf("Only local and Docker startup dependencies support auto-start")
 		case d.Condition == "ready" && d.Endpoint == "":
 			return nil, fmt.Errorf("Ready requires a target endpoint")
-		case d.Kind != "informational" && d.Condition == "running" && (b.Mode != "local" || d.Endpoint != ""):
-			return nil, fmt.Errorf("Running requires a local process without an endpoint. Use Ready for endpoints")
+		case d.Kind != "informational" && d.Condition == "running" && (b.Mode != "local" && b.Mode != "docker" || d.Endpoint != ""):
+			return nil, fmt.Errorf("Running requires a local process or container without an endpoint. Use Ready for endpoints")
 		}
 		seen[key] = true
 		g.Out[d.Source] = append(g.Out[d.Source], d)

@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"stackpilot/internal/docker"
 	"stackpilot/internal/process"
 )
 
@@ -32,7 +33,7 @@ func (m *Manager) snapshot(ctx context.Context, id, action string) (process.Stat
 			return process.Status{}, err
 		}
 	}
-	return m.runtime.Status(s.launchConfig(), true), nil
+	return m.status(s, true), nil
 }
 
 func (m *Manager) snapshots(ctx context.Context, workspace, details string) ([]process.Status, error) {
@@ -42,7 +43,7 @@ func (m *Manager) snapshots(ctx context.Context, workspace, details string) ([]p
 	}
 	states := make([]process.Status, 0, len(items))
 	for _, s := range items {
-		states = append(states, m.runtime.Status(s.launchConfig(), s.ID == details))
+		states = append(states, m.status(s, s.ID == details))
 	}
 	return states, nil
 }
@@ -59,7 +60,7 @@ func (m *Manager) trust(ctx context.Context, id string, reviewed time.Time) erro
 		return err
 	}
 	if s.Mode != "local" {
-		return process.ErrExternal
+		return InUse("Only local commands need approval")
 	}
 	if !s.UpdatedAt.Equal(reviewed) {
 		return process.ErrTrust
@@ -71,7 +72,7 @@ func (m *Manager) trust(ctx context.Context, id string, reviewed time.Time) erro
 }
 
 func (m *Manager) act(ctx context.Context, s Service, action string) (string, error) {
-	if s.Mode != "local" {
+	if s.Mode != "local" && s.Docker == nil {
 		return "", process.ErrExternal
 	}
 	var end func(string)
@@ -91,9 +92,12 @@ func (m *Manager) act(ctx context.Context, s Service, action string) (string, er
 
 func (m *Manager) Database() *sql.DB               { return m.db }
 func (m *Manager) Parallelism() int                { return m.runtime.Parallelism() }
-func (m *Manager) Status(s Service) process.Status { return m.runtime.Status(s.launchConfig(), false) }
+func (m *Manager) Status(s Service) process.Status { return m.status(s, false) }
 
 func (m *Manager) Execute(ctx context.Context, s Service, action string) (string, error) {
+	if s.Docker != nil {
+		return m.container(ctx, s, action, "")
+	}
 	return m.runtime.Do(ctx, s.launchConfig(), action, func(ctx context.Context) (process.Config, error) {
 		fresh, err := m.record(ctx, s.ID)
 		if err == nil && !s.UpdatedAt.Equal(fresh.UpdatedAt) {
@@ -136,13 +140,18 @@ func (m *Manager) bulk(ctx context.Context, workspace, action string, ids []stri
 		wg.Go(func() {
 			for i := range jobs {
 				s := items[i]
+				if ids == nil && s.Docker != nil && (action != "start" || !s.Docker.Managed()) {
+					results[i] = outcome{ID: s.ID, Result: "skipped", Message: "Container preserved. Select a managed container explicitly to control it"}
+					continue
+				}
 				result, err := m.act(ctx, s, action)
 				o := outcome{ID: s.ID, Result: result}
 				if err != nil {
 					o.Result = "failed"
 					o.Message = "Unable to complete operation"
 					var launch process.LaunchError
-					if errors.As(err, &launch) || conflict(err) || errors.Is(err, process.ErrClosing) {
+					var container *docker.Error
+					if errors.As(err, &launch) || errors.As(err, &container) || conflict(err) || errors.Is(err, process.ErrClosing) {
 						o.Message = err.Error()
 					}
 					if errors.Is(err, process.ErrDisabled) || errors.Is(err, process.ErrExternal) {

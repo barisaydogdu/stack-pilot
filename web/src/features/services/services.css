@@ -752,3 +752,115 @@ body:has(.sp-modal, .service-panel) .toast {
   cursor: pointer;
   color: var(--secondary);
 }
+.mode-cards:has(> :nth-child(3)) {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.sp-modal.containers {
+  width: min(960px, 95vw);
+}
+.container-table {
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  overflow: auto;
+  max-height: 46vh;
+}
+.container-table table {
+  width: 100%;
+  table-layout: fixed;
+}
+.container-table :is(th, td) {
+  padding: 8px 10px;
+  text-align: left;
+  vertical-align: top;
+  font-size: 12px;
+  height: auto;
+}
+.container-table table th {
+  width: auto;
+}
+.container-table table th:first-child {
+  width: 38px;
+}
+.container-table table th:nth-child(2) {
+  width: 31%;
+}
+.container-table table th:nth-child(4) {
+  width: 17%;
+}
+.container-table table th:nth-child(5) {
+  width: 28%;
+}
+.container-table thead {
+  position: sticky;
+  top: 0;
+  background: var(--sidebar);
+  z-index: 1;
+}
+.container-table tbody tr {
+  border-top: 1px solid var(--border);
+  cursor: pointer;
+}
+.container-table tbody tr[aria-disabled="true"] {
+  cursor: default;
+  opacity: 0.65;
+}
+.container-table > p {
+  padding: 18px;
+}
+.container-table .hint {
+  color: var(--active);
+}
+.sp-modal select.container-filter {
+  width: 170px;
+  flex: none;
+}
+.permissions {
+  display: grid;
+  gap: 6px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--sidebar);
+}
+.permissions small {
+  margin-bottom: 6px;
+}
+.permissions label:not(.sp-check) {
+  max-width: 220px;
+}
+.container-draft {
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 12px 14px;
+}
+.container-draft[open] {
+  display: grid;
+  gap: 14px;
+}
+.container-draft[open]::details-content {
+  display: grid;
+  gap: 14px;
+}
+.endpoint label.follow {
+  grid-column: 1 / -1;
+  flex-direction: column;
+  align-items: stretch;
+}
+.runtime.paused {
+  color: #cc9025;
+}
+.runtime.missing,
+.runtime.unhealthy {
+  color: var(--error);
+}
+.sp-modal.rebind {
+  z-index: 24;
+}
+.sp-overlay:has(+ .rebind) {
+  z-index: 23;
+}
+@media (max-width: 760px) {
+  .mode-cards:has(> :nth-child(3)) {
+    grid-template-columns: 1fr;
+  }
+}

@@ -12,6 +12,7 @@ import {
   Terminal,
   TriangleAlert,
   Network,
+  Container,
 } from "lucide-react";
 import type { Workspace } from "../../types/workspace";
 import { ApiError } from "../../services/api";
@@ -24,6 +25,7 @@ import {
   command,
   configOf,
   conflicts,
+  endpointProblem,
   mapping,
   type Config,
   type Service,
@@ -43,9 +45,17 @@ type Props = {
   item?: Service;
   close: () => void;
   save: (config: Config) => Promise<void>;
+  containers?: () => void;
 };
 
-export default function Wizard({ workspace, items, item, close, save }: Props) {
+export default function Wizard({
+  workspace,
+  items,
+  item,
+  close,
+  save,
+  containers,
+}: Props) {
   const [links, setLinks] = useState<Edge[]>([]);
   const [step, setStep] = useState(0);
   const body = useRef<HTMLDivElement>(null);
@@ -171,22 +181,8 @@ export default function Wizard({ workspace, items, item, close, save }: Props) {
         return setProblem("Enter a start command for this project.");
     }
     if (step === 2) {
-      const names = new Set<string>();
-      for (const e of data.endpoints) {
-        const key = e.name.trim().toLowerCase();
-        if (!key || names.has(key))
-          return setProblem("Each endpoint needs a unique name.");
-        names.add(key);
-        if (
-          !e.host.trim() ||
-          !Number.isInteger(e.port) ||
-          e.port < 1 ||
-          e.port > 65535
-        )
-          return setProblem("Provide a host and a port between 1 and 65535.");
-        if (e.path && !e.path.startsWith("/"))
-          return setProblem("Endpoint paths must start with /.");
-      }
+      const issue = endpointProblem(data.endpoints);
+      if (issue) return setProblem(issue);
       if (
         data.environment_files.some(
           (v) => !v || v.startsWith("/") || v.split("/").includes(".."),
@@ -303,6 +299,15 @@ export default function Wizard({ workspace, items, item, close, save }: Props) {
                   </span>
                 </button>
               ))}
+              {!item && (
+                <button aria-pressed={false} onClick={containers}>
+                  <Container />
+                  <span>
+                    <strong>Docker Container</strong>
+                    <small>Register existing local containers.</small>
+                  </span>
+                </button>
+              )}
             </div>
             {input}
             <div className="sp-row">

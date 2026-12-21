@@ -1,6 +1,6 @@
 # Project progress
 
-Phase 5 is implemented as of 2026-12-17. StackPilot 0.5.0 runs locally on Linux. Phase 6 remains planned.
+Phase 6 is implemented as of 2026-12-22. StackPilot 0.6.0 runs locally on Linux. Docker behavior is verified with a fake engine only, because no Docker Engine was available. Phase 7 remains planned.
 
 ## Delivered
 
@@ -16,6 +16,42 @@ Phase 5 is implemented as of 2026-12-17. StackPilot 0.5.0 runs locally on Linux.
 - Phase 4 adds authenticated [real-time events](docs/realtime-events.md) and [centralized logs](docs/log-management.md). This supersedes Phase 3 polling and raw diagnostic buffers. No migration or logging infrastructure is required.
 
 - Phase 5 adds the [dependency engine](docs/dependency-engine.md), [health checks](docs/health-checks.md) and [orchestration](docs/orchestration.md) above the existing native manager.
+
+- Phase 6 adds optional [Docker integration](docs/docker-integration.md) for containers that already exist. Migration 005 stores registrations.
+
+## Phase 6 acceptance
+
+Checked items passed with the real SDK against the fake engine described in [testing](docs/testing.md).
+
+- [x] StackPilot starts and works without Docker. Missing socket, denied access, invalid path, unreachable and unresponsive engines are distinct. Retry Connection and automatic recovery work.
+- [x] Discovery lists running and stopped containers with approved fields only, and supports search, filters, multiple selection and registration status. It issues no write request.
+- [x] Registrations use the engine and full container ID. Renames are followed. Removed containers become Missing. A replacement needs explicit confirmation and starts as Monitor Only.
+- [x] Monitor Only is the default and is enforced by the backend. Automatic startup and shutdown are independent, and shutdown is off by default.
+- [x] Start, stop and restart are idempotent and serialized per physical container across workspaces.
+- [x] Native services and containers start in one plan. Docker health and endpoint checks can gate consumers. Optional failures warn, and cancellation cleans up only new runs.
+- [x] Containers that are pre-existing, manually started, externally restarted, shared or without permission survive automatic shutdown. The preview gives the reason. Backend shutdown preserves all containers.
+- [x] Published ports, including ports assigned at start, resolve to the current host address.
+- [x] Container logs use the existing viewer, limits and redaction, including TTY output, resume without repetition and unreadable drivers.
+- [x] An unreachable engine never appears as Stopped. Reconciliation finds changes that happened while disconnected.
+- [x] Removing a service or workspace leaves its containers unchanged.
+- [x] Existing workspace, process, log and orchestration suites still pass.
+- [ ] Lifecycle, logs, events and ports against a real Docker Engine. The opt-in test is written and was skipped.
+
+## Phase 6 verification
+
+Starting commit 981da3a on origin/development, Linux amd64, Go 1.26.3, Node.js 24.22 and installed Chrome.
+
+| Check | Result |
+| --- | --- |
+| Baseline | Go suite, 30 Vitest tests, ESLint, TypeScript and go vet passed before changes. |
+| go test ./... and go vet ./... | Passed. New coverage includes the Phase 5 upgrade, the Docker runtime and seven Docker server scenarios. |
+| go test -race | All packages passed with no race reported. No C compiler driver is installed, so a temporary wrapper called the installed cc1, assembler and linker. It was confirmed to detect a deliberate race first. |
+| Vitest, ESLint, TypeScript | 40 tests passed. Lint and strict types are clean. |
+| make build | Passed. Vite warns that a chunk exceeds 500 kB. |
+| Chrome | 11 scenarios pass, including one Docker flow across two workspaces. The full run had one failure, an existing scenario that looked for the renamed Start Command column. Its file passed after the label update. Reviewed at 1366×768, 1440×900 and 1920×1080. |
+| Real Docker Engine | Skipped. Docker is not installed on the test machine. |
+
+Not exercised: a real engine of any version, rootless Docker, Docker Desktop, real images and their health checks, real logging drivers, Fedora, other browsers and long-running load.
 
 ## Phase 5 acceptance
 
@@ -148,8 +184,8 @@ Tested on Ubuntu 26.04.1 LTS, Linux amd64, Go 1.26.3, Node.js 24.22.0 and npm 11
 
 ## Boundaries and next steps
 
-Project detection is bounded and heuristic. Discovery never executes Make or package metadata. Environment references are paths only. A configured endpoint is not a port availability report. The workspace root field still supports manual entry, while service working directories also have a browser. Docker, Compose, Debug, Remote and Mock execution modes are planned. Fedora, other browsers and OS-level theme changes on a second desktop remain unverified. See [decisions](docs/decisions.md) and [architecture](docs/architecture.md).
+Project detection is bounded and heuristic. Discovery never executes Make or package metadata. Environment references are paths only. A configured endpoint is not a port availability report. The workspace root field still supports manual entry, while service working directories also have a browser. Debug, Remote and Mock execution modes are planned. Fedora, other browsers and OS-level theme changes on a second desktop remain unverified. See [decisions](docs/decisions.md) and [architecture](docs/architecture.md).
 
 Linux foreground commands are supported. Escaped groups, hard backend crashes, kernel tasks stuck in I/O and arbitrary secrets in application output remain limitations. No guarantee is made for other distributions, browsers, detached daemons or unusual process supervisors. A running command has no readiness guarantee.
 
-The next milestone is [Phase 6](ROADMAP.md), container infrastructure. No Docker or Compose lifecycle runs in Phase 5.
+The next milestone is [Phase 7](ROADMAP.md), IDE and debugger workflows. Compose lifecycle, image management and container creation are optional future enhancements.

@@ -13,7 +13,7 @@ const types: Record<string, string> = {
   redis: "Redis / Valkey PING",
   amqp: "RabbitMQ channel",
 };
-function suggest(e: Endpoint): Check {
+export function suggest(e: Endpoint): Check {
   const lookup: Record<string, string> = {
     https: "http",
     ws: "websocket",

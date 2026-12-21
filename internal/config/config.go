@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"stackpilot/internal/docker"
 	"stackpilot/internal/logstream"
 )
 
@@ -21,6 +22,7 @@ type Config struct {
 	Parallel                     int
 	Home                         string
 	ProjectRoots                 []string
+	DockerSockets                []string
 }
 
 func Load() (Config, error) {
@@ -79,6 +81,7 @@ func Load() (Config, error) {
 			*setting.target = n * setting.unit
 		}
 	}
+	c.DockerSockets = docker.Sockets(os.Getenv("STACKPILOT_DOCKER_SOCKET"), home)
 	return c, nil
 }
 

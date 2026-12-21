@@ -101,7 +101,7 @@ func (s *Service) Open(ctx context.Context, id string) (Workspace, error) {
 }
 
 func (s *Service) Duplicate(ctx context.Context, id string) (Workspace, error) {
-	return s.repo.duplicate(ctx, id)
+	return s.repo.duplicate(ctx, id, s.runtime)
 }
 func copyName(base []rune, n int) string {
 	suffix := " Copy"

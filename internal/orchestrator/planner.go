@@ -48,7 +48,10 @@ type Plan struct {
 	Request
 	Steps    []Step   `json:"steps"`
 	Excluded []string `json:"excluded"`
-	Warnings []string `json:"warnings"`
+	// Preserved lists containers that keep running and why.
+	Preserved []Preserved `json:"preserved,omitempty"`
+	all       bool
+	Warnings  []string `json:"warnings"`
 }
 
 type view struct {
@@ -56,6 +59,7 @@ type view struct {
 	results   map[string]health.Result
 	automatic map[string]string
 	claims    map[string][]string
+	holds     map[string]string
 }
 
 func (s Snapshot) validate() error {
@@ -87,7 +91,7 @@ func plan(s Snapshot, r Request, v view) (Plan, error) {
 		fmt.Fprintln(h, s.Revision)
 		for _, id := range s.IDs {
 			status := v.runtime[id]
-			fmt.Fprintln(h, id, status.Execution, status.State, v.automatic[id], v.claims[id])
+			fmt.Fprintln(h, id, status.Execution, status.State, v.automatic[id], v.claims[id], v.holds[id])
 		}
 		p.Revision = fmt.Sprintf("%x", h.Sum(nil))
 	}
@@ -99,27 +103,43 @@ func plan(s Snapshot, r Request, v view) (Plan, error) {
 	}
 	if r.Action == "stop_all" || r.Action == "start" && r.IDs == nil {
 		p.IDs = []string{}
+		p.all = true
 		for _, id := range s.IDs {
 			n := s.Nodes[id]
-			if n.Mode == "local" && (stop && v.runtime[id].PID != nil || !stop && n.Enabled) {
+			if n.Docker != nil && (stop || !n.Docker.Managed()) {
+				// Stop All treats containers as dependencies, never as roots.
+				if !stop {
+					p.Warnings = append(p.Warnings, n.Name+" skipped as a root (Monitor Only)")
+				}
+				continue
+			}
+			if lifecycle(n) && (stop && v.runtime[id].PID != nil || !stop && n.Enabled) {
 				p.IDs = append(p.IDs, id)
 			} else if !stop {
 				p.Warnings = append(p.Warnings, n.Name+" skipped as a root ("+n.Mode+" or disabled)")
 			}
 		}
 	}
-	if len(p.IDs) == 0 {
-		return p, errors.New("Select at least one eligible local service")
+	if len(p.IDs) == 0 && r.Action != "stop_all" {
+		return p, errors.New("Select at least one eligible local or Docker service")
 	}
 	roots := map[string]bool{}
 	for _, id := range p.IDs {
-		if roots[id] || s.Nodes[id].Mode != "local" {
-			return p, errors.New("Select distinct local services in this workspace")
+		if roots[id] || !lifecycle(s.Nodes[id]) {
+			return p, errors.New("Select distinct local or Docker services in this workspace")
 		}
 		roots[id] = true
 	}
 	if stop {
-		return shutdownPlan(s, p, v, order, roots), nil
+		p = shutdownPlan(s, p, v, order, roots)
+		if len(p.Steps) == 0 {
+			reason := "Nothing to stop"
+			for _, item := range p.Preserved {
+				reason += ". " + item.Name + " stays running (" + item.Reason + ")"
+			}
+			return p, errors.New(reason)
+		}
+		return p, nil
 	}
 	// Only automatic targets expand their own prerequisites. Check-only links
 	// observe an instance without implicitly launching the target's stack.
@@ -145,7 +165,7 @@ func plan(s Snapshot, r Request, v view) (Plan, error) {
 			}
 			gates[d.Target] = append(gates[d.Target], d)
 			included[d.Target] = true
-			if d.Auto {
+			if d.Auto && startable(s.Nodes[d.Target]) {
 				queue = append(queue, d.Target)
 			}
 		}
@@ -174,6 +194,7 @@ func plan(s Snapshot, r Request, v view) (Plan, error) {
 			if roots[id] && r.Action == "restart" {
 				st.Intent = "restart"
 				impact(&p, s, v, id, roots)
+				warn(&p, s, v, map[string]bool{id: true})
 			}
 			for _, d := range s.Out[id] {
 				if d.Blocking() {
@@ -184,7 +205,11 @@ func plan(s Snapshot, r Request, v view) (Plan, error) {
 				if !n.Trusted && n.Enabled && n.Mode == "local" {
 					st.Review = &n
 				}
-				if n.Directory == "" || n.Executable == "" || n.DirectoryMissing {
+				if n.Docker != nil {
+					if !n.Docker.Managed() {
+						st.Problem = "Monitor Only. Allow StackPilot to manage this container first"
+					}
+				} else if n.Directory == "" || n.Executable == "" || n.DirectoryMissing {
 					st.Problem = "Check working directory and executable"
 				}
 			}
@@ -192,8 +217,14 @@ func plan(s Snapshot, r Request, v view) (Plan, error) {
 		if !n.Enabled {
 			st.Problem = "Service is disabled"
 		}
-		if n.Mode != "local" && n.Mode != "external" {
+		if v.runtime[id].State == "missing" {
+			st.Problem = "The registered container no longer exists. Reconnect it"
+		}
+		if !lifecycle(n) && n.Mode != "external" {
 			st.Problem = "Unsupported execution mode"
+		}
+		if st.Root && n.Docker != nil && n.Docker.NativeHealth {
+			st.Gates = append(st.Gates, rootGate(id))
 		}
 		if st.Root {
 			for _, ep := range n.Endpoints {
@@ -214,7 +245,7 @@ func plan(s Snapshot, r Request, v view) (Plan, error) {
 				if v.results[d.Endpoint].State != "healthy" {
 					st.Ready = false
 				}
-			} else if v.runtime[id].State != "running" {
+			} else if !up(n, v.runtime[id]) {
 				st.Ready = false
 			}
 		}
