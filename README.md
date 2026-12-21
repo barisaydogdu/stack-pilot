@@ -6,6 +6,8 @@ StackPilot stores workspaces and service configurations locally. Phase 2 adds Li
 
 ## Run locally
 
+New to StackPilot? Follow the [step-by-step installation guide](docs/installation.md).
+
 Use Go 1.26.3 or newer, Node.js 24 with npm, Bash and GNU Make. Setup downloads dependencies. Normal operation requires no external services or elevated privileges.
 
 ```sh
