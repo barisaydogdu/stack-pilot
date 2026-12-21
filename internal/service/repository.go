@@ -15,16 +15,21 @@ import (
 const selection = `SELECT id,workspace_id,name,description,category,project_type,execution_mode,
  working_directory,executable,arguments_json,browser_url,tags_json,enabled,trusted,created_at,updated_at,
  (SELECT json_group_array(json_object('id',e.id,'name',e.name,'host',e.host,'protocol',e.protocol,
- 'port',e.port,'path',e.path,'is_primary',json(iif(e.is_primary,'true','false'))) ORDER BY position)
+ 'port',e.port,'path',e.path,'container_port',e.container_port,'is_primary',json(iif(e.is_primary,'true','false'))) ORDER BY position)
  FROM service_endpoints e WHERE e.service_id=s.id),
  (SELECT json_group_array(json_object('id',f.id,'path',f.path) ORDER BY position)
- FROM service_environment_files f WHERE f.service_id=s.id)
+ FROM service_environment_files f WHERE f.service_id=s.id),
+ (SELECT json_object('engine_id',engine_id,'container_id',container_id,'container_name',container_name,'image_reference',image_reference,
+ 'management_mode',management_mode,'auto_start',json(iif(auto_start,'true','false')),'auto_stop',json(iif(auto_stop,'true','false')),
+ 'stop_timeout_seconds',stop_timeout_seconds,'collect_logs',json(iif(collect_logs,'true','false')),'native_health',json(iif(native_health,'true','false')))
+ FROM docker_services d WHERE d.service_id=s.id)
  FROM services s `
 
 func scan(row interface{ Scan(...any) error }) (Service, error) {
 	var s Service
 	var args, tags, endpoints, refs, created, updated string
-	err := row.Scan(&s.ID, &s.WorkspaceID, &s.Name, &s.Description, &s.Category, &s.ProjectType, &s.Mode, &s.Directory, &s.Executable, &args, &s.BrowserURL, &tags, &s.Enabled, &s.Trusted, &created, &updated, &endpoints, &refs)
+	var docker *string
+	err := row.Scan(&s.ID, &s.WorkspaceID, &s.Name, &s.Description, &s.Category, &s.ProjectType, &s.Mode, &s.Directory, &s.Executable, &args, &s.BrowserURL, &tags, &s.Enabled, &s.Trusted, &created, &updated, &endpoints, &refs, &docker)
 	if errors.Is(err, sql.ErrNoRows) {
 		return s, ErrMissing
 	}
@@ -48,6 +53,11 @@ func scan(row interface{ Scan(...any) error }) (Service, error) {
 	}
 	if err = json.Unmarshal([]byte(refs), &s.References); err != nil {
 		return s, err
+	}
+	if docker != nil {
+		if err = json.Unmarshal([]byte(*docker), &s.Docker); err != nil {
+			return s, err
+		}
 	}
 	s.EnvironmentFiles = []string{}
 	for _, ref := range s.References {
@@ -116,8 +126,8 @@ func save(ctx context.Context, tx *sql.Tx, s *Service, create bool) error {
 		if create || e.ID == "" {
 			e.ID = rand.Text()
 		}
-		_, err := tx.ExecContext(ctx, `INSERT INTO service_endpoints(id,service_id,position,name,name_key,protocol,host,port,path,is_primary)
- VALUES(?,?,?,?,?,?,?,?,?,?)`, e.ID, s.ID, i, e.Name, fold(e.Name), e.Protocol, e.Host, e.Port, e.Path, e.Primary)
+		_, err := tx.ExecContext(ctx, `INSERT INTO service_endpoints(id,service_id,position,name,name_key,protocol,host,port,path,is_primary,container_port)
+ VALUES(?,?,?,?,?,?,?,?,?,?,?)`, e.ID, s.ID, i, e.Name, fold(e.Name), e.Protocol, e.Host, e.Port, e.Path, e.Primary, e.Container)
 		if err != nil {
 			return err
 		}
@@ -140,7 +150,7 @@ func save(ctx context.Context, tx *sql.Tx, s *Service, create bool) error {
 		refs = append(refs, ref)
 	}
 	s.References = refs
-	return nil
+	return saveDocker(ctx, tx, s)
 }
 
 // CopyWorkspace uses the transaction that created the destination workspace.
@@ -152,6 +162,10 @@ func CopyWorkspace(ctx context.Context, tx *sql.Tx, source, target string) error
 	for _, s := range items {
 		s.ID = rand.Text()
 		s.WorkspaceID = target
+		if s.Docker != nil {
+			// Like command approval, lifecycle permission needs a new decision.
+			s.Docker.Management, s.Docker.AutoStart, s.Docker.AutoStop = "monitor", false, false
+		}
 		if err := save(ctx, tx, &s, true); err != nil {
 			return err
 		}

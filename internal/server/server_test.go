@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"stackpilot/internal/database"
+	"stackpilot/internal/docker"
 	"stackpilot/internal/filesystem"
 	"stackpilot/internal/process"
 	"stackpilot/internal/service"
@@ -31,6 +32,11 @@ func testAPI(t *testing.T, path string) (http.Handler, func()) {
 
 func testServer(t *testing.T, path string) (*Server, func()) {
 	t.Helper()
+	return dockerServer(t, path, filepath.Join(t.TempDir(), "absent.sock"))
+}
+
+func dockerServer(t *testing.T, path, socket string) (*Server, func()) {
+	t.Helper()
 	db, err := database.Open(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
@@ -44,7 +50,10 @@ func testServer(t *testing.T, path string) (*Server, func()) {
 	}
 	runtime := process.New(roots, 300*time.Millisecond, 2)
 	ws := workspace.NewService(workspace.NewRepository(db), runtime)
-	srv := New(9473, slog.New(slog.NewTextHandler(io.Discard, nil)), ws, service.New(db, roots, runtime), roots, "test")
+	services := service.New(db, roots, runtime)
+	containers := docker.New(runtime.Logs, []string{socket})
+	services.AttachDocker(containers)
+	srv := New(9473, slog.New(slog.NewTextHandler(io.Discard, nil)), ws, services, roots, "test")
 	return srv, func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
@@ -52,6 +61,9 @@ func testServer(t *testing.T, path string) (*Server, func()) {
 			t.Error(err)
 		}
 		if err := srv.CloseEvents(ctx); err != nil {
+			t.Error(err)
+		}
+		if err := containers.Close(ctx); err != nil {
 			t.Error(err)
 		}
 		db.Close()

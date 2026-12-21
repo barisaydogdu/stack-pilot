@@ -34,7 +34,7 @@
 ## Constraints for later phases
 
 - Phases 3–5 separate runtime from health. Endpoint-specific and process-specific probes allow readiness to differ from process existence. A required startup condition gates its dependent. Optional failures warn or degrade. Sorting only blocking edges prevents false cycles from two-way communication.
-- Phases 6–7 keep ownership explicit for native, Docker, Compose, external and debug execution. Infrastructure uses the same model. Readiness cannot confer permission to terminate an IDE, terminal or independently managed process. Delve launch and external observation have different ownership.
+- Phases 6–7 keep ownership explicit for native, Docker, external and debug execution. Infrastructure uses the same model. Readiness cannot confer permission to terminate an IDE, terminal or independently managed process. Delve launch and external observation have different ownership.
 - Phases 8–12 preserve protocol and connection choices through environment mappings, portable profiles, graphs, monitoring, hybrid environments and CLI workflows. Reuse the same domain rules across interfaces.
 
 ## Phase 5
@@ -45,3 +45,15 @@
 - Bind previews to configuration versions and shutdown impact. Preserve command approval and recheck after process reservation. A cancellation normally leaves committed native processes running.
 - Use standard gRPC health, pgx for PostgreSQL, amqp091-go for channels and the existing coder/websocket client. A small bounded RESP exchange permits AUTH, SELECT and PING only. Keep PostgreSQL queries fixed to SELECT 1.
 - Limit probes to pinned loopback and individually approved private IP addresses. Reserve a backend environment prefix for password references. No credential store, arbitrary probe URLs, shell checks, Docker control or debugger launching.
+
+## Phase 6
+
+- Use `github.com/moby/moby/client`, the maintained module of the official Go SDK. The former `github.com/docker/docker` module ended at v28 and receives no further releases. The SDK handles API negotiation, stream framing and typed errors. Calling the CLI would add parsing and a dependency on installed tools.
+- Accept local Unix sockets only. An explicit socket disables fallback so that StackPilot never silently controls a different engine. Ignore remote DOCKER_HOST values.
+- Identify a resource by engine ID and full container ID, and a run by its start time. Persist neither ownership nor runtime state. After a backend restart, a running container counts as started elsewhere. This may leave a container running and never stops one by mistake.
+- Default to Monitor Only. Keep automatic startup and shutdown separate and enforce them in the backend. Treat every unverified condition as a reason to preserve a container, and show that reason.
+- Treat Docker events as hints and inspect for the truth. Events can be lost while disconnected, so reconcile on connection and periodically.
+- Reuse the scheduler, health engine, event hub and log store. A container adds a runtime and a shutdown policy without a second orchestration path.
+- Return a fixed set of container fields and fixed error messages. Inspection data contains secrets and is discarded immediately.
+- Test with a fake engine on a private Unix socket. The real SDK, HTTP framing and reconnect logic are exercised without touching developer containers. A real engine test is opt-in, creates one labelled container and removes only that ID.
+- Leave Compose lifecycle, image management and container creation outside the numbered phases.

@@ -19,6 +19,8 @@ export const test = base.extend<{ backend: Backend }>({
             STACKPILOT_PORT: "19473",
             STACKPILOT_PROJECT_ROOTS: root,
             HOME: root,
+            // Never let browser tests reach the developer's Docker Engine.
+            STACKPILOT_DOCKER_SOCKET: join(root, "docker.sock"),
             XDG_DATA_HOME: root + "/data",
             XDG_CONFIG_HOME: root + "/config",
             XDG_CACHE_HOME: root + "/cache",

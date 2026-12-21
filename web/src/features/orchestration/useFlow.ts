@@ -70,6 +70,7 @@ type Step = {
   completed_at_ms: number;
 };
 type Plan = {
+  preserved?: { service_id: string; name: string; reason: string }[];
   action: string;
   service_ids: string[];
   steps: Step[];
@@ -168,11 +169,12 @@ export function useWorkspaceFlow(
     edges.filter((d) => d.target_service_id === key);
   function ready(d: Edge) {
     const n = items.find((i) => i.id === d.target_service_id);
+    const r = n && controls.byId.get(n.id);
     return (
       n?.enabled &&
-      (n.execution_mode === "external" ||
-        controls.byId.get(n.id)?.state === "running") &&
-      (d.startup_condition === "running" ||
+      (n.execution_mode === "external" || r?.state === "running") &&
+      ((d.startup_condition === "running" &&
+        (!n.docker?.native_health || r?.container?.health === "healthy")) ||
         health[d.target_endpoint_id]?.state === "healthy")
     );
   }
@@ -181,12 +183,17 @@ export function useWorkspaceFlow(
       (e) => e.enabled && e.relationship_type !== "informational",
     );
     const good = links.filter(ready).length;
+    const native = controls.byId.get(n.id)?.container?.health;
     const states = n.endpoints.flatMap((e) => health[e.id!]?.state ?? []);
     return {
       health:
         ["unhealthy", "checking", "unknown", "healthy", "disabled"].find((x) =>
           states.includes(x),
-        ) ?? "unknown",
+        ) ??
+        // Docker's own health is not a StackPilot readiness check.
+        (["healthy", "unhealthy"].includes(native ?? "")
+          ? "docker " + native
+          : "unknown"),
       dependencies: links.length
         ? good + "/" + links.length + " ready"
         : "None",

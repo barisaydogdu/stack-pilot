@@ -274,10 +274,12 @@ test("manual External service, validation, filtering and enablement", async ({
   await expect(page.getByText("No matching services")).toBeVisible();
   await button("Clear filters").click();
   await button("Columns").click();
-  await page.getByRole("menuitemcheckbox", { name: "Start Command" }).click();
+  await page
+    .getByRole("menuitemcheckbox", { name: "Command / Container" })
+    .click();
   await page.keyboard.press("Escape");
   await expect(
-    page.getByRole("columnheader", { name: "Start Command" }),
+    page.getByRole("columnheader", { name: "Command / Container" }),
   ).toHaveCount(0);
   await button("IDE worker").focus();
   await page.keyboard.press("Enter");

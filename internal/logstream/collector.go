@@ -15,7 +15,7 @@ const TailSize = 16 << 10
 const queueBytes = 1 << 20
 
 type line struct {
-	text                  string
+	text, stamp           string
 	truncated, terminated bool
 }
 
@@ -32,6 +32,7 @@ type Collector struct {
 
 	mu            sync.Mutex
 	partial       []byte
+	stamp         string
 	truncated, cr bool
 	drainBy       atomic.Int64
 }
@@ -42,10 +43,17 @@ func (s *Store) Collect(id events.Identity, name, stream string) *Collector {
 	return c
 }
 
-func (c *Collector) Write(p []byte) (int, error) {
+func (c *Collector) Write(p []byte) (int, error) { return c.WriteAt(p, "") }
+
+// WriteAt attaches a source timestamp supplied by the producer. A timestamp
+// inside the application's own record takes precedence.
+func (c *Collector) WriteAt(p []byte, stamp string) (int, error) {
 	n := len(p)
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if len(c.partial) == 0 {
+		c.stamp = stamp
+	}
 	for len(p) > 0 {
 		if c.cr {
 			c.cr = false
@@ -91,7 +99,7 @@ func (c *Collector) emit(terminated bool) {
 	size := int64(len(c.partial))
 	if c.queued.Add(size) <= queueBytes {
 		select {
-		case c.queue <- line{string(c.partial), c.truncated, terminated}:
+		case c.queue <- line{string(c.partial), c.stamp, c.truncated, terminated}:
 			c.partial = c.partial[:0]
 			c.truncated = false
 			return
@@ -137,6 +145,9 @@ func (c *Collector) consume() {
 		r.terminated = l.terminated
 		r.Stream = c.stream
 		r.Name = c.name
+		if r.Source == "" {
+			r.Source = l.stamp
+		}
 		c.store.Append(c.id, r)
 		processed++
 		if len(c.queue) == 0 || processed%512 == 0 {

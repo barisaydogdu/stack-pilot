@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 
+	"stackpilot/internal/docker"
 	"stackpilot/internal/events"
 	"stackpilot/internal/filesystem"
 	"stackpilot/internal/process"
@@ -23,6 +24,7 @@ type Manager struct {
 	db      *sql.DB
 	roots   filesystem.Roots
 	runtime *process.Manager
+	docker  *docker.Manager
 }
 
 func New(db *sql.DB, roots filesystem.Roots, runtime *process.Manager) *Manager {
@@ -72,9 +74,14 @@ func (m *Manager) Get(ctx context.Context, id string) (Service, error) {
 func (m *Manager) Create(ctx context.Context, workspaceID string, c Changes) (Service, error) {
 	s := Service{ID: rand.Text(), WorkspaceID: workspaceID, Config: Config{Mode: "local", Category: "custom", ProjectType: "custom", Enabled: true, Arguments: []string{}, Endpoints: []Endpoint{}, Tags: []string{}, EnvironmentFiles: []string{}}}
 	c.apply(&s.Config)
-	if err := m.validate(&s.Config, ""); err != nil {
+	if err := m.validate(&s.Config, "", ""); err != nil {
 		return Service{}, err
 	}
+	return m.insert(ctx, s, c.Dependencies)
+}
+
+func (m *Manager) insert(ctx context.Context, s Service, links *[]Relationship) (Service, error) {
+	workspaceID := s.WorkspaceID
 	tx, err := m.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Service{}, err
@@ -83,7 +90,7 @@ func (m *Manager) Create(ctx context.Context, workspaceID string, c Changes) (Se
 	if err = exists(ctx, tx, workspaceID); err != nil {
 		return Service{}, err
 	}
-	return m.persist(ctx, tx, s, true, c.Dependencies)
+	return m.persist(ctx, tx, s, true, links)
 }
 
 func (m *Manager) persist(ctx context.Context, tx *sql.Tx, s Service, create bool, links *[]Relationship) (Service, error) {
@@ -117,6 +124,7 @@ func (m *Manager) persist(ctx context.Context, tx *sql.Tx, s Service, create boo
 	if err := tx.Commit(); err != nil {
 		return Service{}, err
 	}
+	m.track(ctx, s)
 	m.changed(s)
 	m.inspect(&s)
 	return s, nil
@@ -141,7 +149,7 @@ func (m *Manager) Update(ctx context.Context, id string, c Changes) (Service, er
 	for _, e := range s.Endpoints {
 		valid[e.ID] = true
 	}
-	previous := s.Directory
+	previous, previousMode := s.Directory, s.Mode
 	if s.Mode != "local" && c.Mode != nil && *c.Mode == "local" {
 		previous = ""
 	}
@@ -152,7 +160,7 @@ func (m *Manager) Update(ctx context.Context, id string, c Changes) (Service, er
 		}
 		delete(valid, e.ID)
 	}
-	if err = m.validate(&s.Config, previous); err != nil {
+	if err = m.validate(&s.Config, previous, previousMode); err != nil {
 		return Service{}, err
 	}
 	return m.persist(ctx, tx, s, false, c.Dependencies)
@@ -167,6 +175,9 @@ func (m *Manager) Duplicate(ctx context.Context, id string) (Service, error) {
 	s, err := scan(tx.QueryRowContext(ctx, selection+"WHERE id=?", id))
 	if err != nil {
 		return Service{}, err
+	}
+	if s.Docker != nil {
+		return Service{}, errRegistered
 	}
 	s.ID = rand.Text()
 	base := []rune(s.Name)
@@ -192,11 +203,15 @@ func (m *Manager) Delete(ctx context.Context, id string) error {
 	if err = m.runtime.CheckIdle(id, ""); err != nil {
 		return err
 	}
-	var workspace string
-	if err := tx.QueryRowContext(ctx, "SELECT workspace_id FROM services WHERE id=?", id).Scan(&workspace); errors.Is(err, sql.ErrNoRows) {
-		return ErrMissing
-	} else if err != nil {
+	s, err := scan(tx.QueryRowContext(ctx, selection+"WHERE id=?", id))
+	if err != nil {
 		return err
+	}
+	workspace := s.WorkspaceID
+	if s.Docker != nil {
+		if err = m.docker.CheckIdle(s.target()); err != nil {
+			return err
+		}
 	}
 	var names string
 	if err := tx.QueryRowContext(ctx, `SELECT coalesce(group_concat(DISTINCT s.name),'') FROM service_dependencies d JOIN services s ON s.id=d.source_service_id WHERE target_service_id=?`, id).Scan(&names); err != nil {
@@ -218,6 +233,7 @@ func (m *Manager) Delete(ctx context.Context, id string) error {
 	}
 	if err = tx.Commit(); err == nil {
 		m.runtime.Forget(id, "")
+		m.track(ctx, s)
 		m.changed(Service{ID: id, WorkspaceID: workspace})
 	}
 	return err

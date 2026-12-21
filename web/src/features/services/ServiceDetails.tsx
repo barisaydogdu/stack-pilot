@@ -3,6 +3,7 @@ import { FlowActions } from "../orchestration/Operations";
 import { Checks } from "../orchestration/Checks";
 import { Dependencies } from "../orchestration/Dependencies";
 import { RuntimeDetails } from "./RuntimeControls";
+import { ContainerDetails } from "./ContainerDetails";
 import type { Controls } from "./runtime";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import {
@@ -20,6 +21,7 @@ import {
   Monitor,
   ExternalLink,
   Network,
+  Container,
 } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import { date } from "../../lib/utils";
@@ -30,6 +32,7 @@ import {
   techIcons,
   command,
   conflicts,
+  launch,
   mapping,
   protocols,
   type Service,
@@ -53,7 +56,12 @@ export const status = (s: Service) =>
       ? "Configured"
       : "Disabled";
 export const mode = (s: Service) =>
-  s.execution_mode === "external" ? "External" : "Local";
+  s.docker
+    ? "Docker · " +
+      (s.docker.management_mode === "managed" ? "Managed" : "Monitor Only")
+    : s.execution_mode === "external"
+      ? "External"
+      : "Local";
 
 export function Cell({
   column,
@@ -80,6 +88,8 @@ export function Cell({
         <span className="sp-row">
           {s.execution_mode === "local" ? (
             <Monitor size={14} />
+          ) : s.docker ? (
+            <Container size={14} />
           ) : (
             <ExternalLink size={14} />
           )}
@@ -88,8 +98,8 @@ export function Cell({
       );
     case "executable":
       return (
-        <code className="truncate block" title={command(s)}>
-          {command(s) || "Managed externally"}
+        <code className="truncate block" title={launch(s)}>
+          {launch(s)}
         </code>
       );
     case "endpoints":
@@ -153,10 +163,12 @@ export function Actions({ item, run }: { item: Service; run: Run }) {
             <Pencil />
             Edit
           </Menu.Item>
-          <Menu.Item onSelect={() => run("duplicate", item)}>
-            <Copy />
-            Duplicate
-          </Menu.Item>
+          {!item.docker && (
+            <Menu.Item onSelect={() => run("duplicate", item)}>
+              <Copy />
+              Duplicate
+            </Menu.Item>
+          )}
           <Menu.Item onSelect={() => run("toggle", item)}>
             <Power />
             {item.enabled ? "Disable" : "Enable"}
@@ -235,82 +247,90 @@ export function Drawer({
                 {message}
               </p>
             ))}
-            <RuntimeDetails item={s} controls={controls} />
+            {s.docker ? (
+              <ContainerDetails item={s} controls={controls} />
+            ) : (
+              <RuntimeDetails item={s} controls={controls} />
+            )}
             <Button variant="outline" onClick={() => run("logs", s)}>
               <SquareTerminal />
               View Logs
             </Button>
-            <h3>Overview</h3>
-            <div className="review">
-              {[
-                ["Category", categories[s.category]],
-                ["Project type", types[s.project_type]],
-                ["Mode", mode(s)],
-                ["Enabled", s.enabled ? "Yes" : "No"],
-                ["Created", date(s.created_at)],
-                ["Updated", date(s.updated_at)],
-                ["Tags", s.tags.join(", ") || "None"],
-              ].map(([label, value]) => (
-                <div key={label}>
-                  <span>{label}</span>
-                  {value}
-                </div>
-              ))}
-            </div>
-            <h3>Configuration</h3>
-            {s.working_directory && (
-              <div>
-                <small>Working directory</small>
-                <Technical value={s.working_directory} />
-              </div>
-            )}
-            {s.executable ? (
+            {!s.docker && (
               <>
-                <div>
-                  <small>Start command</small>
-                  <Technical value={command(s)} />
-                </div>
+                <h3>Overview</h3>
                 <div className="review">
-                  <div>
-                    <span>Executable</span>
-                    <code>{s.executable}</code>
-                  </div>
-                  <div>
-                    <span>Arguments</span>
-                    <code>{JSON.stringify(s.arguments)}</code>
-                  </div>
+                  {[
+                    ["Category", categories[s.category]],
+                    ["Project type", types[s.project_type]],
+                    ["Mode", mode(s)],
+                    ["Enabled", s.enabled ? "Yes" : "No"],
+                    ["Created", date(s.created_at)],
+                    ["Updated", date(s.updated_at)],
+                    ["Tags", s.tags.join(", ") || "None"],
+                  ].map(([label, value]) => (
+                    <div key={label}>
+                      <span>{label}</span>
+                      {value}
+                    </div>
+                  ))}
                 </div>
-              </>
-            ) : (
-              <p>Managed externally</p>
-            )}
-            <div>
-              <small>Environment files</small>
-              {s.environment_references.length ? (
-                s.environment_references.map((f) => (
-                  <div className="sp-row justify-between" key={f.id}>
-                    <code>{f.path}</code>
-                    {f.exists ? "Exists" : "Missing"}
+                <h3>Configuration</h3>
+                {s.working_directory && (
+                  <div>
+                    <small>Working directory</small>
+                    <Technical value={s.working_directory} />
                   </div>
-                ))
-              ) : (
-                <p>None</p>
-              )}
-            </div>
-            <h3>
-              <Network size={15} />
-              Network
-            </h3>
-            {!s.endpoints.length && <p>No endpoints</p>}
-            {s.endpoints.map((e) => (
-              <div key={e.id}>
-                <small>
-                  {e.name}
-                  {e.is_primary ? " · Primary" : ""}
-                </small>
-                <Technical value={mapping(e)} />
-              </div>
-            ))}
+                )}
+                {s.executable ? (
+                  <>
+                    <div>
+                      <small>Start command</small>
+                      <Technical value={command(s)} />
+                    </div>
+                    <div className="review">
+                      <div>
+                        <span>Executable</span>
+                        <code>{s.executable}</code>
+                      </div>
+                      <div>
+                        <span>Arguments</span>
+                        <code>{JSON.stringify(s.arguments)}</code>
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <p>Managed externally</p>
+                )}
+                <div>
+                  <small>Environment files</small>
+                  {s.environment_references.length ? (
+                    s.environment_references.map((f) => (
+                      <div className="sp-row justify-between" key={f.id}>
+                        <code>{f.path}</code>
+                        {f.exists ? "Exists" : "Missing"}
+                      </div>
+                    ))
+                  ) : (
+                    <p>None</p>
+                  )}
+                </div>
+                <h3>
+                  <Network size={15} />
+                  Network
+                </h3>
+                {!s.endpoints.length && <p>No endpoints</p>}
+                {s.endpoints.map((e) => (
+                  <div key={e.id}>
+                    <small>
+                      {e.name}
+                      {e.is_primary ? " · Primary" : ""}
+                    </small>
+                    <Technical value={mapping(e)} />
+                  </div>
+                ))}
+              </>
+            )}
             {s.browser_url && (
               <div>
                 <small>Browser URL</small>
@@ -331,10 +351,12 @@ export function Drawer({
         >
           <Trash2 />
         </Button>
-        <Button variant="outline" onClick={() => run("duplicate", s)}>
-          <Copy />
-          Duplicate Service
-        </Button>
+        {!s.docker && (
+          <Button variant="outline" onClick={() => run("duplicate", s)}>
+            <Copy />
+            Duplicate Service
+          </Button>
+        )}
         <Button onClick={() => run("edit", s)}>
           <Pencil />
           Edit Service

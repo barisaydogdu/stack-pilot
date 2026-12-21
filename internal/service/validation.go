@@ -37,7 +37,9 @@ func hostValid(host string) bool {
 	return true
 }
 
-func validateEndpoints(endpoints []Endpoint, err Fields) {
+var containerPort = regexp.MustCompile(`^[1-9][0-9]{0,4}/(tcp|udp|sctp)$`)
+
+func validateEndpoints(endpoints []Endpoint, docker bool, err Fields) {
 	primary := false
 	names := map[string]bool{}
 	for i := range endpoints {
@@ -61,6 +63,9 @@ func validateEndpoints(endpoints []Endpoint, err Fields) {
 		if e.Path != "" && (!strings.HasPrefix(e.Path, "/") || strings.ContainsAny(e.Path, "\x00\r\n")) {
 			err[prefix+"path"] = "Endpoint paths must begin with /"
 		}
+		if e.Container != "" && (!docker || !containerPort.MatchString(e.Container)) {
+			err[prefix+"container_port"] = "Use a published container port such as 5432/tcp"
+		}
 		if e.Primary && primary {
 			err[prefix+"is_primary"] = "Choose only one primary endpoint"
 		}
@@ -68,7 +73,8 @@ func validateEndpoints(endpoints []Endpoint, err Fields) {
 	}
 }
 
-func (m *Manager) validate(c *Config, previous string) error {
+// previousMode is "docker" only for an existing or newly verified container.
+func (m *Manager) validate(c *Config, previous, previousMode string) error {
 	fields := Fields{}
 	c.Name = strings.TrimSpace(c.Name)
 	if c.Name == "" || !validText(c.Name, 80) {
@@ -83,8 +89,15 @@ func (m *Manager) validate(c *Config, previous string) error {
 	if !oneOf(c.ProjectType, "go node react vue next nuxt python java dotnet rust docker compose shell custom") {
 		fields["project_type"] = "Select a project type"
 	}
-	if !oneOf(c.Mode, "local external") {
-		fields["execution_mode"] = "Choose Local or External"
+	docker := c.Mode == "docker" && previousMode == "docker"
+	if !oneOf(c.Mode, "local external") && !docker {
+		fields["execution_mode"] = "Choose Local or External. Register containers from Docker discovery"
+	}
+	if previousMode == "docker" && !docker {
+		fields["execution_mode"] = "Remove this container registration to use another mode"
+	}
+	if docker && (c.Directory != "" || c.Executable != "" || len(c.Arguments)+len(c.EnvironmentFiles) > 0) {
+		fields["executable"] = "Docker services have no command, directory or environment files"
 	}
 	if c.Directory == "" {
 		if c.Mode == "local" || len(c.EnvironmentFiles) > 0 {
@@ -125,7 +138,7 @@ func (m *Manager) validate(c *Config, previous string) error {
 		}
 		seen[path] = true
 	}
-	validateEndpoints(c.Endpoints, fields)
+	validateEndpoints(c.Endpoints, docker, fields)
 	if len(fields) > 0 {
 		return fields
 	}
@@ -133,6 +146,7 @@ func (m *Manager) validate(c *Config, previous string) error {
 }
 
 func (m *Manager) inspect(s *Service) {
+	m.resolve(s)
 	if s.Directory == "" {
 		return
 	}

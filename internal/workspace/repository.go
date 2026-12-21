@@ -171,7 +171,7 @@ func (r *Repository) delete(ctx context.Context, id string, runtime *process.Man
 	return err
 }
 
-func (r *Repository) duplicate(ctx context.Context, id string) (Workspace, error) {
+func (r *Repository) duplicate(ctx context.Context, id string, runtime *process.Manager) (Workspace, error) {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Workspace{}, err
@@ -200,5 +200,9 @@ func (r *Repository) duplicate(ctx context.Context, id string) (Workspace, error
 	if err = service.CopyWorkspace(ctx, tx, id, w.ID); err != nil {
 		return Workspace{}, err
 	}
-	return w, tx.Commit()
+	if err = tx.Commit(); err != nil {
+		return Workspace{}, err
+	}
+	runtime.Logs.Hub.Publish(events.Identity{Workspace: w.ID}, "workspace.duplicated", nil, 0)
+	return w, nil
 }

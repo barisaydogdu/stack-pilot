@@ -136,6 +136,15 @@ export function useRealtime(scope: string) {
         });
         void client.invalidateQueries({ queryKey: ["workspaces"] });
       }
+      if (e.type.startsWith("docker.")) {
+        // Ports and names resolve on the server, so reread both views.
+        synchronize();
+        void client.invalidateQueries({ queryKey: ["docker"] });
+        if (e.type.startsWith("docker.container."))
+          void client.invalidateQueries({
+            queryKey: ["services", e.workspace_id],
+          });
+      }
       events.forEach((fn) => fn(e));
     }
     function connect() {

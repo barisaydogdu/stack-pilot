@@ -43,7 +43,7 @@ import {
   categories,
   types,
   services,
-  command,
+  launch,
   conflicts,
   mapping,
   type Service,
@@ -52,6 +52,7 @@ import {
 import "./services.css";
 const Panel = lazy(() => import("../logs/Panel"));
 const Wizard = lazy(() => import("./Wizard"));
+const ContainerWizard = lazy(() => import("./ContainerWizard"));
 const columns = {
   name: "Service",
   runtime: "Runtime",
@@ -60,7 +61,7 @@ const columns = {
   category: "Category",
   project_type: "Project Type",
   execution_mode: "Mode",
-  executable: "Start Command",
+  executable: "Command / Container",
   endpoints: "Endpoints",
   enabled: "Configuration",
   pid: "PID",
@@ -112,6 +113,7 @@ export function Dashboard({
     items,
     active?.action === "view" ? active.item.id : "",
   );
+  const [picking, pick] = useState(false);
   const flow = useWorkspaceFlow(id, items, controls, close);
   const removing =
     active?.action === "remove" &&
@@ -135,17 +137,25 @@ export function Dashboard({
   function close() {
     setActive(undefined);
     setAdding(false);
+    pick(false);
   }
   const mutate = useMutation({
     mutationFn: (change: () => Promise<Service | void>) => change(),
-    onSuccess: async () => {
-      await Promise.all([
-        client.invalidateQueries({ queryKey: ["services", id] }),
-        client.invalidateQueries({ queryKey: ["runtime", id] }),
-        client.invalidateQueries({ queryKey: ["workspaces"] }),
-      ]);
-    },
+    onSuccess: refresh,
   });
+  async function refresh() {
+    await Promise.all([
+      client.invalidateQueries({ queryKey: ["services", id] }),
+      client.invalidateQueries({ queryKey: ["runtime", id] }),
+      client.invalidateQueries({ queryKey: ["workspaces"] }),
+    ]);
+  }
+  async function done(message: string) {
+    await refresh();
+    notify(message);
+    reset();
+    close();
+  }
   const run: Run = async (action, item) => {
     if (mutate.isPending) return;
     if (action === "logs") {
@@ -203,7 +213,7 @@ export function Dashboard({
         s.name,
         s.description,
         s.working_directory,
-        command(s),
+        launch(s),
         s.tags.join(" "),
         categories[s.category],
         types[s.project_type],
@@ -222,7 +232,7 @@ export function Dashboard({
       case "enabled":
         return status(s);
       case "executable":
-        return command(s);
+        return launch(s);
       case "endpoints":
         return s.endpoints.map(mapping).join(" ");
       case "runtime":
@@ -337,7 +347,10 @@ export function Dashboard({
           <section className="empty services">
             <Box size={30} />
             <h2>No services configured</h2>
-            <p>Add a local project or an externally managed service.</p>
+            <p>
+              Add a local project, a Docker container or an externally managed
+              service.
+            </p>
             {addButton}
           </section>
         ) : (
@@ -379,6 +392,7 @@ export function Dashboard({
                 <option value="">All modes</option>
                 <option value="local">Local</option>
                 <option value="external">External</option>
+                <option value="docker">Docker</option>
               </select>
               <div className="sp-row">
                 <Button
@@ -510,8 +524,8 @@ export function Dashboard({
                             {categories[s.category]} · {types[s.project_type]} ·{" "}
                             {mode(s)}
                           </p>
-                          <code className="truncate" title={command(s)}>
-                            {command(s) || "Managed externally"}
+                          <code className="truncate" title={launch(s)}>
+                            {launch(s)}
                           </code>
                           <div className="sp-row justify-between">
                             <Cell item={s} column="endpoints" items={items} />
@@ -620,7 +634,10 @@ export function Dashboard({
                                   ) : k === "health" ? (
                                     <button
                                       className={
-                                        "flow-" + flow.summary(s).health
+                                        "flow-" +
+                                        flow
+                                          .summary(s)
+                                          .health.replace("docker ", "")
                                       }
                                       onClick={() => run("health", s)}
                                     >
@@ -670,13 +687,26 @@ export function Dashboard({
         )}
         {(adding || edit) && (
           <Suspense fallback={<p>Loading configuration…</p>}>
-            <Wizard
-              workspace={workspace}
-              items={items}
-              item={edit}
-              save={save}
-              close={close}
-            />
+            {picking || edit?.docker ? (
+              <ContainerWizard
+                workspace={workspace}
+                items={items}
+                item={edit}
+                ports={edit && controls.byId.get(edit.id)?.container?.ports}
+                back={() => pick(false)}
+                close={close}
+                done={done}
+              />
+            ) : (
+              <Wizard
+                workspace={workspace}
+                items={items}
+                item={edit}
+                save={save}
+                close={close}
+                containers={() => pick(true)}
+              />
+            )}
           </Suspense>
         )}
         {active &&
@@ -700,8 +730,9 @@ export function Dashboard({
           >
             <div className="sp-body">
               <p>
-                Only the StackPilot configuration will be removed. Your project
-                files and local repository will not be deleted.
+                {active.item.docker
+                  ? "Only the StackPilot registration will be removed. The Docker container keeps its current state. Its image, volumes and networks are not changed."
+                  : "Only the StackPilot configuration will be removed. Your project files and local repository will not be deleted."}
               </p>
               {removing && (
                 <p className="sp-warning">

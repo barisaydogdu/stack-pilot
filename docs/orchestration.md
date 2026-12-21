@@ -45,3 +45,9 @@ Automatic launch provenance and explicitly retained services are keyed by execut
 - **Cancel pending** leaves committed launches alive. **Cancel and stop new services** considers only newly started execution IDs, excludes other claims and invokes native stop in reverse order. A committed restart still follows native cleanup rules. Failure never rolls back unrelated branches.
 
 One backend retains up to 64 operations, including active operations, across reloads. The shared [event stream](realtime-events.md) signals updates. HTTP refresh recovers after missed events. Nothing reattaches to old processes after backend exit. Normal backend termination cancels orchestration before the native manager performs its bounded process-group shutdown. This emergency drain can signal groups concurrently. Use the planned Stop All action for ordered shutdown.
+
+## Containers in a plan
+
+Native services and [containers](docker-integration.md) share one scheduler. For example, starting an API starts its managed PostgreSQL container, waits for Docker health or an endpoint check, then launches the API. A running container is reused. An unavailable engine fails only the branches that need it.
+
+Plans include `preserved`, a list of `service_id`, `name` and `reason` for containers that keep running. A stop step can finish as `preserved` if its container became needed after the preview. Stop All includes only containers eligible for automatic shutdown. A direct stop or restart of a container with active consumers returns 409 until it is submitted as a reviewed plan. **Cancel and stop new services** also stops a container that the operation started, under the same policy.

@@ -54,3 +54,7 @@ GET or POST /services/{id}/health-checks, PATCH or DELETE /health-checks/{id}, P
 ```json
 {"endpoint_id":"ENDPOINT_ID","type":"http","method":"GET","path":"/ready","expected_status":"200,204","enabled":true}
 ```
+
+## Containers
+
+Endpoint checks work unchanged for containers. An endpoint with a `container_port` is probed at its current published address. If the port is not published, the check cannot succeed and a plan reports it immediately. Docker's own health check is a separate signal that StackPilot reads and never runs. Select it per service as the Running condition. Service Details shows both.

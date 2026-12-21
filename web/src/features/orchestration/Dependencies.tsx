@@ -5,6 +5,9 @@ import { categories, mapping, type Service } from "../services/model";
 import { label } from "../services/runtime";
 import { useFlow, type Edge } from "./useFlow";
 
+const startable = (n: Service) =>
+  n.execution_mode === "local" || !!n.docker?.auto_start;
+
 export function Links({
   source,
   initial,
@@ -30,7 +33,7 @@ export function Links({
       ...initial,
       ...selected.map((id) => {
         const n = f.items.find((i) => i.id === id)!;
-        const local = n.execution_mode === "local";
+        const local = n.execution_mode !== "external";
         return {
           target_service_id: id,
           target_endpoint_id: local
@@ -39,7 +42,7 @@ export function Links({
           relationship_type: "required",
           startup_condition: local ? "running" : "ready",
           enabled: true,
-          auto_start: local,
+          auto_start: startable(n),
           startup_timeout_ms: 30000,
         };
       }),
@@ -52,7 +55,8 @@ export function Links({
       {initial.map((d, i) => {
         const n = f.items.find((x) => x.id === d.target_service_id);
         if (!n) return <p key={i}>Target removed. Reload the configuration.</p>;
-        const local = n.execution_mode === "local";
+        const local = n.execution_mode !== "external";
+        const auto = startable(n);
         const info = d.relationship_type === "informational";
         const patch = (changes: Partial<Edge>) =>
           update(initial.map((v, j) => (i === j ? { ...v, ...changes } : v)));
@@ -112,7 +116,7 @@ export function Links({
                     {info
                       ? "No endpoint"
                       : local
-                        ? "Process · Running"
+                        ? (n.docker ? "Container" : "Process") + " · Running"
                         : "Choose endpoint"}
                   </option>
                   {n.endpoints.map((ep) => (
@@ -176,10 +180,15 @@ export function Links({
                   <input
                     type="checkbox"
                     checked={d.auto_start}
-                    disabled={!local}
+                    disabled={!auto && !d.auto_start}
                     onChange={(e) => patch({ auto_start: e.target.checked })}
                   />
-                  Auto-start {local ? "" : "disabled · Externally managed"}
+                  Auto-start{" "}
+                  {auto
+                    ? ""
+                    : local
+                      ? "disabled · Allow automatic startup under Management"
+                      : "disabled · Externally managed"}
                 </label>
               </>
             )}

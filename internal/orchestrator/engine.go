@@ -6,7 +6,6 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"errors"
-	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -106,8 +105,9 @@ func (m *Engine) Close() {
 	m.health.Wait()
 }
 
-func (s Snapshot) target(c health.Check, state process.Status) health.Target {
-	return health.Target{Check: c, Workspace: s.Nodes[c.Service].WorkspaceID, Execution: state.Execution, Address: s.Endpoints[c.Endpoint]}
+func (m *Engine) target(s Snapshot, c health.Check, state process.Status) health.Target {
+	address, _ := m.services.Address(s.Nodes[c.Service], s.Endpoints[c.Endpoint])
+	return health.Target{Check: c, Workspace: s.Nodes[c.Service].WorkspaceID, Execution: state.Execution, Address: address}
 }
 
 func (m *Engine) sync(w string) {
@@ -124,7 +124,7 @@ func (m *Engine) sync(w string) {
 		n := s.Nodes[c.Service]
 		r := m.services.Status(n)
 		if c.Enabled && (r.State == "running" || n.Mode == "external" && m.external[ep]) {
-			targets[ep] = s.target(c, r)
+			targets[ep] = m.target(s, c, r)
 		}
 	}
 	m.mu.Unlock()
@@ -132,16 +132,17 @@ func (m *Engine) sync(w string) {
 }
 
 func (m *Engine) viewLocked(s Snapshot) view {
-	v := view{runtime: map[string]process.Status{}, results: map[string]health.Result{}, automatic: maps.Clone(m.auto), claims: map[string][]string{}}
+	v := view{runtime: map[string]process.Status{}, results: map[string]health.Result{}, automatic: map[string]string{}, claims: map[string][]string{}}
 	for _, n := range s.Nodes {
 		r := m.services.Status(n)
 		v.runtime[n.ID] = r
-		if pin := m.pinned[n.ID]; pin.execution == r.Execution && r.PID != nil {
+		v.automatic[n.ID] = m.auto[n.Resource()]
+		if pin := m.pinned[n.ID]; pin.execution == r.Execution && r.Active() {
 			v.claims[n.ID] = pin.targets
 		}
 	}
 	for ep, c := range s.Checks {
-		v.results[ep] = m.health.Result(s.target(c, v.runtime[c.Service]))
+		v.results[ep] = m.health.Result(m.target(s, c, v.runtime[c.Service]))
 	}
 	return v
 }
@@ -165,10 +166,13 @@ func (m *Engine) reserve(key string, a *active) error {
 }
 
 func (m *Engine) manual(n service.Service, action string) (func(string), error) {
+	if err := m.confirmImpact(n, action); err != nil {
+		return nil, err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	key := rand.Text()
-	a := &active{members: map[string]bool{n.ID: true}, exclusive: map[string]bool{n.ID: action != "start"}}
+	a := &active{members: map[string]bool{n.Resource(): true}, exclusive: map[string]bool{n.Resource(): action != "start"}}
 	if err := m.reserve(key, a); err != nil {
 		return nil, err
 	}
@@ -177,8 +181,8 @@ func (m *Engine) manual(n service.Service, action string) (func(string), error) 
 		defer m.mu.Unlock()
 		delete(m.running, key)
 		if result != "" {
-			delete(m.auto, n.ID)
-			m.retained[n.ID] = m.services.Status(n).Execution
+			delete(m.auto, n.Resource())
+			m.retained[n.Resource()] = m.services.Status(n).Execution
 		}
 	}, nil
 }
@@ -193,9 +197,14 @@ func (m *Engine) preview(ctx context.Context, w string, r Request, execute bool)
 			s.Nodes[id] = m.services.Inspect(n)
 		}
 	}
+	others, err := m.neighbors(ctx, s)
+	if err != nil {
+		return nil, err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	v := m.viewLocked(s)
+	v.holds = m.holdsLocked(s, others, nil)
 	p, err := plan(s, r, v)
 	if err != nil {
 		return nil, err
@@ -205,8 +214,9 @@ func (m *Engine) preview(ctx context.Context, w string, r Request, execute bool)
 	}
 	a := &active{members: map[string]bool{}, exclusive: map[string]bool{}}
 	for _, step := range p.Steps {
-		a.members[step.ID] = true
-		a.exclusive[step.ID] = step.Intent == "stop" || step.Intent == "restart"
+		resource := s.Nodes[step.ID].Resource()
+		a.members[resource] = true
+		a.exclusive[resource] = step.Intent == "stop" || step.Intent == "restart"
 		if step.Review != nil && !step.Optional {
 			return nil, process.ErrTrust
 		}

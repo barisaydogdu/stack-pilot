@@ -6,8 +6,8 @@ import type { RecordData } from "../logs/feed";
 import { Play, Square, RotateCw, Copy, X } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import { Modal, useCopy } from "./common";
-import { command, type Service } from "./model";
-import { label, uptime, type Controls, type Runtime } from "./runtime";
+import { command, controllable, type Service } from "./model";
+import { active, label, uptime, type Controls, type Runtime } from "./runtime";
 const operations = { start: Play, stop: Square, restart: RotateCw };
 const actions = ["start", "stop", "restart"] as const;
 const title = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
@@ -43,10 +43,10 @@ export function Buttons({
       (e) =>
         e.enabled &&
         e.relationship_type === "required" &&
-        controls.byId.get(e.source_service_id!)?.pid,
+        active(controls.byId.get(e.source_service_id!)),
     );
   const r = controls.byId.get(item.id);
-  if (!r || item.execution_mode === "external") return null;
+  if (!r || !controllable(item)) return null;
   const available = {
     start: item.enabled && ["stopped", "failed", "exited"].includes(r.state),
     stop: ["running", "starting"].includes(r.state),
@@ -74,7 +74,7 @@ export function Buttons({
             onClick={() =>
               action === "start" && linked
                 ? f.preview(action, [item.id], false)
-                : action !== "start" && affected
+                : action !== "start" && (affected || item.docker)
                   ? f.preview(action, [item.id])
                   : controls.run(action, item)
             }
@@ -88,7 +88,7 @@ export function Buttons({
   );
 }
 export function Selection({ item, controls }: Props) {
-  if (item.execution_mode === "external") return null;
+  if (!controllable(item)) return null;
   return (
     <input
       aria-label={"Select " + item.name}
@@ -113,7 +113,9 @@ export function RuntimeBar({
   controls: Controls;
 }) {
   const f = useFlow();
+  // Containers follow a shutdown policy, so bulk actions always show a plan.
   const planned =
+    items.some((s) => s.docker) ||
     f.edges.some((e) => e.enabled && e.relationship_type !== "informational") ||
     Object.keys(f.checks).length > 0;
   const states = items.map((s) => label(s, c.byId.get(s.id)));
@@ -125,7 +127,10 @@ export function RuntimeBar({
     "Restarting",
     "Stopping",
     "Exited",
+    "Paused",
+    "Missing",
     "External",
+    "Docker unavailable",
     "Unknown",
     "Unavailable",
   ];
@@ -158,31 +163,33 @@ export function RuntimeBar({
             const eligible = targets.some((s) => {
               const r = c.byId.get(s.id);
               return (
-                s.execution_mode === "local" &&
+                controllable(s) &&
                 r &&
                 (action === "stop"
-                  ? !!r.process_group_id
+                  ? !!r.process_group_id || active(r)
                   : s.enabled &&
-                    (action === "restart" || r.state !== "running"))
+                    (action === "restart"
+                      ? chosen || !s.docker
+                      : r.state !== "running"))
               );
             });
+            const review =
+              planned &&
+              (action !== "restart" ||
+                (chosen && targets.some((s) => s.docker)));
             return (
               <Button
                 key={action}
                 size="sm"
                 variant="outline"
-                title={
-                  planned && action !== "restart"
-                    ? "Review dependency plan"
-                    : "Run independently"
-                }
+                title={review ? "Review dependency plan" : "Run independently"}
                 disabled={c.busy || !eligible}
                 onClick={() =>
-                  planned && action !== "restart"
+                  review
                     ? f.preview(
                         !chosen && action === "stop" ? "stop_all" : action,
                         chosen ? c.selected : undefined,
-                        action === "stop",
+                        action !== "start",
                       )
                     : c.run(action, undefined, chosen ? "selected" : "all")
                 }

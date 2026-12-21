@@ -160,14 +160,15 @@ func TestPhaseFourUpgradeKeepsTrustedEndpoint(t *testing.T) {
 		t.Fatal(err)
 	}
 	runtime := process.New(roots, time.Second, 1)
-	manager := service.New(old, roots, runtime)
 	stamp := time.Now().UTC().Format(time.RFC3339Nano)
 	if _, err = old.ExecContext(ctx, `INSERT INTO workspaces(id,name,name_key,description,root_directory,icon,color,is_pinned,created_at,updated_at) VALUES('existing','Project','project','',?,'layers','#818CF8',0,?,?)`, dir, stamp, stamp); err != nil {
 		t.Fatal(err)
 	}
-	name, exe := "Worker", "sleep"
-	n, err := manager.Create(ctx, "existing", service.Changes{Name: &name, Directory: &dir, Executable: &exe, Endpoints: &[]service.Endpoint{{Name: "API", Host: "127.0.0.1", Port: 8080, Protocol: "http"}}})
-	if err != nil {
+	exe := "sleep"
+	endpoint := service.Endpoint{ID: "endpoint", Name: "API", Host: "127.0.0.1", Port: 8080, Protocol: "http"}
+	n := service.Service{ID: "worker", Config: service.Config{Endpoints: []service.Endpoint{endpoint}}}
+	legacyService(t, old, "existing", n.ID, "Worker", dir, stamp)
+	if _, err = old.ExecContext(ctx, `INSERT INTO service_endpoints(id,service_id,position,name,name_key,protocol,host,port,path,is_primary) VALUES('endpoint','worker',0,'API','api','http','127.0.0.1',8080,'',0)`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = old.ExecContext(ctx, "UPDATE services SET trusted=1 WHERE id=?", n.ID); err != nil {
@@ -181,6 +182,68 @@ func TestPhaseFourUpgradeKeepsTrustedEndpoint(t *testing.T) {
 	defer db.Close()
 	got, err := service.New(db, roots, runtime).Get(ctx, n.ID)
 	if err != nil || !got.Trusted || got.Endpoints[0] != n.Endpoints[0] || got.Executable != exe {
+		t.Fatal(got, err)
+	}
+}
+
+func legacyService(t *testing.T, db *sql.DB, workspace, id, name, dir, stamp string) {
+	t.Helper()
+	if _, err := db.ExecContext(t.Context(), `INSERT INTO services(id,workspace_id,name,name_key,description,category,project_type,execution_mode,working_directory,executable,arguments_json,browser_url,tags_json,enabled,created_at,updated_at)
+ VALUES(?,?,?,lower(?),'','backend','go','local',?,'sleep','[]','','[]',1,?,?)`, id, workspace, name, name, dir, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPhaseFiveUpgradeKeepsLinksAndChecks(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "phase5.db")
+	old, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := fstest.MapFS{}
+	for _, name := range []string{"001_workspaces.sql", "002_services.sql", "003_command_trust.sql", "004_dependencies.sql"} {
+		body, err := migrations.Files.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[name] = &fstest.MapFile{Data: body}
+	}
+	if err = migrate(ctx, old, files); err != nil {
+		t.Fatal(err)
+	}
+	stamp := "2026-01-01T00:00:00.000000000Z"
+	if _, err = old.ExecContext(ctx, `INSERT INTO workspaces(id,name,name_key,description,root_directory,icon,color,is_pinned,created_at,updated_at) VALUES('w','Project','project','','','layers','#818CF8',0,?,?)`, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+	legacyService(t, old, "w", "a", "App", dir, stamp)
+	legacyService(t, old, "w", "b", "API", dir, stamp)
+	for _, statement := range []string{
+		`INSERT INTO service_endpoints(id,service_id,position,name,name_key,protocol,host,port,path,is_primary) VALUES('ep','b',0,'Web','web','http','127.0.0.1',8080,'',1)`,
+		`INSERT INTO health_checks VALUES('h','b','ep','{"type":"tcp"}','x','x')`,
+		`INSERT INTO service_dependencies VALUES('d','w','a','b','ep','required','ready',1,30000,1,'x','x')`,
+	} {
+		if _, err = old.ExecContext(ctx, statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old.Close()
+	db, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var links, checks, containers int
+	if err = db.QueryRowContext(ctx, "SELECT (SELECT count(*) FROM service_dependencies),(SELECT count(*) FROM health_checks),(SELECT count(*) FROM docker_services)").Scan(&links, &checks, &containers); err != nil || links != 1 || checks != 1 || containers != 0 {
+		t.Fatal(links, checks, containers, err)
+	}
+	roots, err := filesystem.New(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := service.New(db, roots, process.New(roots, time.Second, 1)).Get(ctx, "b")
+	if err != nil || got.Docker != nil || got.Mode != "local" || got.Endpoints[0].ID != "ep" || got.Endpoints[0].Container != "" {
 		t.Fatal(got, err)
 	}
 }

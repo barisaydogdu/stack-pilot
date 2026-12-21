@@ -95,6 +95,19 @@ export type Endpoint = {
   port: number;
   path: string;
   is_primary: boolean;
+  container_port?: string;
+};
+export type DockerConfig = {
+  engine_id: string;
+  container_id: string;
+  container_name: string;
+  image_reference: string;
+  management_mode: "monitor" | "managed";
+  auto_start: boolean;
+  auto_stop: boolean;
+  stop_timeout_seconds: number | null;
+  collect_logs: boolean;
+  native_health: boolean;
 };
 export type Command = { executable: string; arguments: string[] };
 export type Config = Command & {
@@ -103,7 +116,7 @@ export type Config = Command & {
   description: string;
   category: string;
   project_type: string;
-  execution_mode: "local" | "external";
+  execution_mode: "local" | "external" | "docker";
   working_directory: string;
   environment_files: string[];
   endpoints: Endpoint[];
@@ -112,6 +125,7 @@ export type Config = Command & {
   enabled: boolean;
 };
 export type Service = Config & {
+  docker?: DockerConfig;
   trusted: boolean;
   id: string;
   workspace_id: string;
@@ -174,6 +188,31 @@ export function command(c: Command) {
   return c.executable
     ? [c.executable, ...c.arguments].map(quote).join(" ")
     : "";
+}
+// A short description of what runs, for tables and search.
+export const launch = (s: Service) =>
+  s.docker
+    ? s.docker.container_name + " · " + s.docker.image_reference
+    : command(s) || "Managed externally";
+export const controllable = (s: Service) =>
+  s.execution_mode === "local" || s.docker?.management_mode === "managed";
+export function endpointProblem(endpoints: Endpoint[]) {
+  const names = new Set<string>();
+  for (const e of endpoints) {
+    const key = e.name.trim().toLowerCase();
+    if (!key || names.has(key)) return "Each endpoint needs a unique name.";
+    names.add(key);
+    if (
+      !e.host.trim() ||
+      !Number.isInteger(e.port) ||
+      e.port < 1 ||
+      e.port > 65535
+    )
+      return "Provide a host and a port between 1 and 65535.";
+    if (e.path && !e.path.startsWith("/"))
+      return "Endpoint paths must start with /.";
+  }
+  return "";
 }
 export const mapping = (e: Endpoint) =>
   protocols[e.protocol] +

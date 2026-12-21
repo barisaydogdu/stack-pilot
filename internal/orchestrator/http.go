@@ -10,6 +10,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"stackpilot/internal/dependency"
+	"stackpilot/internal/docker"
 	"stackpilot/internal/events"
 	"stackpilot/internal/health"
 	"stackpilot/internal/httpapi"
@@ -28,7 +29,10 @@ func reply(w http.ResponseWriter, status int, data any, err error) {
 	}
 	var cycle *dependency.Cycle
 	var used service.InUse
+	var container *docker.Error
 	switch {
+	case errors.As(err, &container):
+		httpapi.Error(w, container.Status, container.Code, container.Message, nil)
 	case errors.As(err, &cycle):
 		httpapi.JSON(w, 422, map[string]any{"error": map[string]any{"code": "circular_dependency", "message": err.Error(), "cycle": cycle.Names, "service_ids": cycle.IDs}})
 	case errors.Is(err, sql.ErrNoRows), errors.Is(err, service.ErrWorkspace), errors.Is(err, service.ErrMissing):
@@ -223,7 +227,7 @@ func (m *Engine) config(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		tx.Rollback()
-		reply(w, 200, m.health.Test(ctx, s.target(check, m.services.Status(s.Nodes[owner]))), nil)
+		reply(w, 200, m.health.Test(ctx, m.target(s, check, m.services.Status(s.Nodes[owner]))), nil)
 		return
 	}
 	status := 200

@@ -55,6 +55,8 @@ type Status struct {
 	RestartRequired bool       `json:"restart_required"`
 	Stdout          string     `json:"stdout,omitempty"`
 	Stderr          string     `json:"stderr,omitempty"`
+	Mode            string     `json:"execution_mode,omitempty"`
+	Container       *Container `json:"container,omitempty"`
 }
 
 func ptr[T any](v T) *T { return &v }
