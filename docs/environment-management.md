@@ -28,6 +28,7 @@ A variable without a value declares the key and is skipped during resolution. An
 | `${NAME:-default}` | Default if NAME is undefined or empty |
 | `${NAME-default}` | Default only if NAME is undefined |
 | `${secret.NAME}` | Value of a workspace secret |
+| `${services.KEY.FIELD}` | Address of another service. See [endpoint resolution](service-endpoint-resolution.md) |
 | `$${NAME}` | The literal text `${NAME}` |
 
 `$NAME`, command substitution and every other `$` stay literal. No shell is involved. Defaults can contain references. A variable that refers to its own name reads the next lower source, so `PATH=/opt/tools/bin:${PATH}` extends the inherited value.
@@ -106,3 +107,7 @@ All paths are below `/api/v1` and need the local token.
 | GET /secret-storage | Whether persistent storage is available |
 
 A PUT replaces one scope. Send the `revision` you read. A stale revision returns 409. Bodies are limited to 512 KiB.
+
+## Client-exposed variables
+
+Names with a prefix such as `VITE_`, `NEXT_PUBLIC_`, `REACT_APP_` or `NUXT_PUBLIC_` end up in browser code. The interface marks them. Saving a secret under such a name is refused. A value that contains a secret through another variable produces a warning. See [frontends](hybrid-development.md#frontends).

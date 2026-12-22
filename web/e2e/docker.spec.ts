@@ -1,39 +1,7 @@
-import { test, expect, type Page } from "./fixture";
-import { spawn } from "node:child_process";
-import { createInterface } from "node:readline";
-import { once } from "node:events";
+import { test, expect, engine, type Page } from "./fixture";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Service } from "../src/features/services/model";
-
-// The real SDK talks to a fake Docker Engine on a private socket. These tests
-// never contact a Docker daemon on this machine.
-function engine(root: string) {
-  const child = spawn("../bin/fakedocker", [join(root, "docker.sock")], {
-    stdio: ["pipe", "pipe", "inherit"],
-  });
-  const lines = createInterface({ input: child.stdout });
-  async function send(command: object) {
-    const reply = once(lines, "line", { signal: AbortSignal.timeout(5000) });
-    child.stdin.write(JSON.stringify(command) + "\n");
-    return JSON.parse((await reply)[0]);
-  }
-  return {
-    add: (number: number, container: object): Promise<string> =>
-      send({ op: "add", number, container }),
-    act: (id: string, value: string) => send({ op: "act", id, value }),
-    log: (id: string, value: string, text: string) =>
-      send({ op: "log", id, value, text }),
-    get: (id: string) => send({ op: "get", id }),
-    down: () => send({ op: "down" }),
-    up: () => send({ op: "up" }),
-    close: async () => {
-      const done = once(child, "exit");
-      child.stdin.end();
-      await done;
-    },
-  };
-}
 
 async function inspect(page: Page, stage: string) {
   for (const [width, height] of [

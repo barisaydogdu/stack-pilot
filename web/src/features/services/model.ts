@@ -61,6 +61,7 @@ export const protocols: Record<string, string> = {
   amqps: "AMQPS",
   postgresql: "PostgreSQL",
   redis: "Redis / RESP",
+  valkey: "Valkey",
   kafka: "Kafka",
   custom: "Custom",
 };
@@ -89,6 +90,7 @@ export const techIcons: Record<string, typeof Server> = {
 };
 export type Endpoint = {
   id?: string;
+  key?: string;
   name: string;
   protocol: string;
   host: string;
@@ -116,7 +118,7 @@ export type Config = Command & {
   description: string;
   category: string;
   project_type: string;
-  execution_mode: "local" | "external" | "docker";
+  execution_mode: "local" | "external" | "docker" | "remote";
   working_directory: string;
   environment_files: string[];
   required_environment_files?: string[];
@@ -126,6 +128,9 @@ export type Config = Command & {
   enabled: boolean;
 };
 export type Service = Config & {
+  key?: string;
+  // Only on the effective view of a remote service.
+  availability?: string;
   docker?: DockerConfig;
   trusted: boolean;
   id: string;
@@ -200,7 +205,9 @@ export function command(c: Command) {
 export const launch = (s: Service) =>
   s.docker
     ? s.docker.container_name + " · " + s.docker.image_reference
-    : command(s) || "Managed externally";
+    : s.execution_mode === "remote"
+      ? "Managed remotely"
+      : command(s) || "Managed externally";
 export const controllable = (s: Service) =>
   s.execution_mode === "local" || s.docker?.management_mode === "managed";
 export function endpointProblem(endpoints: Endpoint[]) {
@@ -252,8 +259,12 @@ const item = (id: string) => "services/" + encodeURIComponent(id);
 export const services = {
   list: (id: string, signal: AbortSignal) =>
     request<Service[]>(collection(id), "GET", undefined, signal),
-  create: (id: string, data: Config) =>
-    request<Service>(collection(id), "POST", data),
+  create: (
+    id: string,
+    data: Config & {
+      remote_endpoints?: import("../remote/api").RemoteInput[];
+    },
+  ) => request<Service>(collection(id), "POST", data),
   edit: (id: string, data: Partial<Config>) =>
     request<Service>(item(id), "PATCH", data),
   remove: (id: string) => request<void>(item(id), "DELETE"),

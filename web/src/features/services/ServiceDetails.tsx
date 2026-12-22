@@ -2,6 +2,7 @@ import { useState } from "react";
 import { FlowActions } from "../orchestration/Operations";
 import { Checks } from "../orchestration/Checks";
 import { Dependencies } from "../orchestration/Dependencies";
+import { Connections } from "../remote/Connections";
 import { ServiceEnvironment } from "../environment/ServiceEnvironment";
 import { RuntimeDetails } from "./RuntimeControls";
 import { ContainerDetails } from "./ContainerDetails";
@@ -24,6 +25,9 @@ import {
   Network,
   Container,
   Variable,
+  Cable,
+  Globe,
+  Radar,
 } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import { date } from "../../lib/utils";
@@ -39,10 +43,14 @@ import {
   protocols,
   type Service,
 } from "./model";
+import { addressOf, primary } from "../remote/api";
 import type { Column } from "./Dashboard";
 
 export type Action =
   | "environment"
+  | "connections"
+  | "endpoint"
+  | "test"
   | "dependencies"
   | "health"
   | "logs"
@@ -53,6 +61,7 @@ export type Action =
   | "toggle";
 const tabs = {
   view: "Details",
+  connections: "Connections",
   environment: "Environment",
   dependencies: "Dependencies",
   health: "Health Checks",
@@ -68,9 +77,9 @@ export const mode = (s: Service) =>
   s.docker
     ? "Docker · " +
       (s.docker.management_mode === "managed" ? "Managed" : "Monitor Only")
-    : s.execution_mode === "external"
-      ? "External"
-      : "Local";
+    : { local: "Local", external: "External", remote: "Remote", docker: "" }[
+        s.execution_mode
+      ];
 
 export function Cell({
   column,
@@ -99,6 +108,8 @@ export function Cell({
             <Monitor size={14} />
           ) : s.docker ? (
             <Container size={14} />
+          ) : s.execution_mode === "remote" ? (
+            <Globe size={14} />
           ) : (
             <ExternalLink size={14} />
           )}
@@ -112,6 +123,19 @@ export function Cell({
         </code>
       );
     case "endpoints":
+      if (s.execution_mode === "remote") {
+        const main = primary(s.endpoints);
+        return main ? (
+          <code
+            className="truncate block effective"
+            title={s.endpoints.map(mapping).join("\n")}
+          >
+            {addressOf(main)}
+          </code>
+        ) : (
+          "Not configured"
+        );
+      }
       return (
         <div
           className="sp-endpoints"
@@ -144,8 +168,15 @@ export function Cell({
     }
   }
 }
+const webAddress = (item: Service) => {
+  const e = primary(item.endpoints.filter((e) => /^https?$/.test(e.protocol)));
+  return e && e.protocol + "://" + addressOf(e) + e.path;
+};
 export function Actions({ item, run }: { item: Service; run: Run }) {
   const copy = useCopy();
+  const remote = item.execution_mode === "remote";
+  const address = primary(item.endpoints);
+  const web = item.browser_url || webAddress(item);
   return (
     <Menu.Root>
       <Menu.Trigger asChild>
@@ -163,9 +194,43 @@ export function Actions({ item, run }: { item: Service; run: Run }) {
             <PanelRightOpen />
             View Details
           </Menu.Item>
-          <Menu.Item onSelect={() => run("logs", item)}>
-            <SquareTerminal />
-            View Logs
+          {remote ? (
+            <>
+              <Menu.Item
+                disabled={!address || item.availability === "not_approved"}
+                onSelect={() => run("test", item)}
+              >
+                <Radar />
+                Test Connection
+              </Menu.Item>
+              <Menu.Item onSelect={() => run("endpoint", item)}>
+                <Pencil />
+                Edit Endpoint
+              </Menu.Item>
+              {address && (
+                <Menu.Item onSelect={() => copy(addressOf(address))}>
+                  <Clipboard />
+                  Copy Address
+                </Menu.Item>
+              )}
+              {web && (
+                <Menu.Item asChild>
+                  <a href={web} target="_blank" rel="noopener noreferrer">
+                    <ExternalLink />
+                    Open in Browser
+                  </a>
+                </Menu.Item>
+              )}
+            </>
+          ) : (
+            <Menu.Item onSelect={() => run("logs", item)}>
+              <SquareTerminal />
+              View Logs
+            </Menu.Item>
+          )}
+          <Menu.Item onSelect={() => run("connections", item)}>
+            <Cable />
+            Connections
           </Menu.Item>
           <Menu.Item onSelect={() => run("environment", item)}>
             <Variable />
@@ -174,7 +239,7 @@ export function Actions({ item, run }: { item: Service; run: Run }) {
           <FlowActions item={item} run={run} />
           <Menu.Item onSelect={() => run("edit", item)}>
             <Pencil />
-            Edit
+            {remote ? "Edit Service" : "Edit"}
           </Menu.Item>
           {!item.docker && (
             <Menu.Item onSelect={() => run("duplicate", item)}>
@@ -186,7 +251,7 @@ export function Actions({ item, run }: { item: Service; run: Run }) {
             <Power />
             {item.enabled ? "Disable" : "Enable"}
           </Menu.Item>
-          {item.executable && (
+          {item.executable && !remote && (
             <Menu.Item onSelect={() => copy(command(item))}>
               <Clipboard />
               Copy Start Command
@@ -213,11 +278,13 @@ export function Drawer({
   initial,
   controls,
   item: s,
+  saved,
   items,
   run,
   close,
 }: {
-  item: Service;
+  item: Service; // with the applied profile
+  saved: Service;
   items: Service[];
   run: Run;
   initial: Action;
@@ -233,24 +300,35 @@ export function Drawer({
           <h2>{s.name}</h2>
         </div>
         <div className="flow-tabs">
-          {(["view", "environment", "dependencies", "health"] as const).map(
-            (k) => (
-              <button
-                key={k}
-                aria-pressed={tab === k}
-                onClick={() => select(k)}
-              >
-                {tabs[k]}
-              </button>
-            ),
-          )}
+          {(Object.keys(tabs) as (keyof typeof tabs)[]).map((k) => (
+            <button key={k} aria-pressed={tab === k} onClick={() => select(k)}>
+              {tabs[k]}
+            </button>
+          ))}
         </div>
         {tab === "environment" ? (
           <ServiceEnvironment item={s} />
+        ) : tab === "connections" ? (
+          <Connections
+            item={saved}
+            visit={(id, action) => {
+              const next = items.find((x) => x.id === id);
+              if (next) run(action, next);
+            }}
+          />
         ) : tab === "health" ? (
-          <Checks item={s} />
+          <>
+            {s.execution_mode === "remote" && (
+              <p className="sp-warning">
+                {s.name} is remote now. Its availability check belongs to the
+                remote endpoint. The checks below apply to its own endpoints on
+                this computer.
+              </p>
+            )}
+            <Checks item={saved} />
+          </>
         ) : tab === "dependencies" ? (
-          <Dependencies item={s} />
+          <Dependencies item={saved} />
         ) : (
           <>
             {s.description && <p>{s.description}</p>}
@@ -269,10 +347,12 @@ export function Drawer({
             ) : (
               <RuntimeDetails item={s} controls={controls} />
             )}
-            <Button variant="outline" onClick={() => run("logs", s)}>
-              <SquareTerminal />
-              View Logs
-            </Button>
+            {s.execution_mode !== "remote" && (
+              <Button variant="outline" onClick={() => run("logs", s)}>
+                <SquareTerminal />
+                View Logs
+              </Button>
+            )}
             {!s.docker && (
               <>
                 <h3>Overview</h3>
@@ -317,7 +397,11 @@ export function Drawer({
                     </div>
                   </>
                 ) : (
-                  <p>Managed externally</p>
+                  <p>
+                    {s.execution_mode === "remote"
+                      ? "No local command"
+                      : "Managed externally"}
+                  </p>
                 )}
                 <div>
                   <small>Environment files</small>

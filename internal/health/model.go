@@ -50,7 +50,21 @@ func Defaults() Config {
 
 var envName = regexp.MustCompile(`^STACKPILOT_HEALTH_[A-Z0-9_]+$`)
 
+// RemoteDefaults keep traffic to shared environments low.
+func RemoteDefaults() Config {
+	c := Defaults()
+	c.Interval, c.StartupInterval, c.Timeout, c.StartupTimeout = 30000, 2000, 5000, 15000
+	return c
+}
+
 func address(ep service.Endpoint) (string, error) {
+	if ep.Remote.ID != "" {
+		// The dialer checks every resolved address against the approval.
+		if !ep.Remote.Approved {
+			return "", errors.New("Review and approve this remote endpoint first")
+		}
+		return net.JoinHostPort(ep.Host, strconv.Itoa(ep.Port)), nil
+	}
 	host := strings.ToLower(ep.Host)
 	if host == "localhost" {
 		host = "127.0.0.1"
@@ -65,6 +79,18 @@ func address(ep service.Endpoint) (string, error) {
 func (c Config) Validate(ep service.Endpoint) error {
 	if _, err := address(ep); err != nil {
 		return err
+	}
+	return c.validate(ep)
+}
+
+func (c Config) validate(ep service.Endpoint) error {
+	remote := ep.Remote.ID != ""
+	if remote && c.Secret != "" {
+		return errors.New("Remote checks use a secret reference of the endpoint")
+	}
+	authenticated := c.Secret != "" || ep.Remote.Auth == "password"
+	if ep.Remote.ID != "" && c.Interval < 10000 {
+		return errors.New("Check remote endpoints at most every 10 seconds")
 	}
 	if c.Interval < 1000 || c.Interval > 3600000 || c.StartupInterval < 100 || c.StartupInterval > 60000 || c.Timeout < 50 || c.Timeout > 30000 || c.StartupTimeout < 100 || c.StartupTimeout > 600000 || c.Delay < 0 || c.Delay >= c.StartupTimeout || c.Failures < 1 || c.Failures > 100 || c.Successes < 1 || c.Successes > 100 {
 		return errors.New("Check intervals, deadlines and thresholds. Initial delay must be shorter than startup timeout")
@@ -86,7 +112,7 @@ func (c Config) Validate(ep service.Endpoint) error {
 			return errors.New("Choose GET or HEAD and HTTP codes such as 200,204 or 200-299")
 		}
 	case "postgresql":
-		if c.Username == "" || c.Database == "" || c.Secret == "" {
+		if c.Username == "" || c.Database == "" || !authenticated {
 			return errors.New("PostgreSQL needs a username, database and password reference. TCP tests connectivity only")
 		}
 	case "redis":
@@ -95,11 +121,11 @@ func (c Config) Validate(ep service.Endpoint) error {
 				return errors.New("Use a numeric Redis database between 0 and 65535")
 			}
 		}
-		if c.Username != "" && c.Secret == "" {
+		if c.Username != "" && !authenticated {
 			return errors.New("Redis authentication needs a password reference")
 		}
 	case "amqp":
-		if c.Username == "" || c.Secret == "" || c.Interval < 5000 || c.StartupInterval < 1000 {
+		if c.Username == "" || !authenticated || c.Interval < 5000 || c.StartupInterval < 1000 {
 			return errors.New("AMQP needs credentials and at least 1s startup and 5s monitoring intervals")
 		}
 	case "tcp", "grpc", "websocket":
@@ -131,4 +157,12 @@ type Result struct {
 	Error    string    `json:"error,omitempty"`
 	At       time.Time `json:"checked_at"`
 	Duration float64   `json:"duration_ms"`
+	// The remaining fields describe remote endpoints only.
+	Code         string `json:"code,omitempty"`
+	Availability string `json:"availability,omitempty"`
+	DNS          string `json:"dns,omitempty"`
+	TLS          string `json:"tls,omitempty"`
+	Status       int    `json:"http_status,omitempty"`
+	Advice       string `json:"advice,omitempty"`
+	Monitored    bool   `json:"monitored,omitempty"`
 }

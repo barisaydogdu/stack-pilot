@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Copy, Download } from "lucide-react";
 import { Button } from "../../components/ui/button";
@@ -13,9 +14,11 @@ export function ExportDialog({
   path: string;
   close: () => void;
 }) {
+  const [hidden, hide] = useState(false);
   const { data, error } = useQuery({
-    queryKey: ["export", path],
-    queryFn: () => request<Export>(path),
+    queryKey: ["export", path, hidden],
+    queryFn: () =>
+      request<Export>(path + (hidden ? "?remote=placeholder" : "")),
     gcTime: 0,
     staleTime: 0,
     retry: false,
@@ -49,6 +52,16 @@ export function ExportDialog({
             {w}
           </p>
         ))}
+        {(hidden || data?.content.includes("\nremote_environments:")) && (
+          <label className="sp-check">
+            <input
+              type="checkbox"
+              checked={hidden}
+              onChange={(e) => hide(e.target.checked)}
+            />
+            Replace remote host names with placeholders
+          </label>
+        )}
         {data && (
           <textarea
             readOnly

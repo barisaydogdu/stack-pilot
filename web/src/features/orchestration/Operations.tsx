@@ -13,7 +13,7 @@ import {
 } from "../services/model";
 import { active } from "../services/runtime";
 import type { Run } from "../services/ServiceDetails";
-import { useFlow, type Operation } from "./useFlow";
+import { useFlow, type Item, type Operation, type Plan } from "./useFlow";
 const title: Record<string, string> = {
   start: "Start",
   restart: "Restart",
@@ -122,6 +122,32 @@ export function Batch() {
     </Menu.Root>
   );
 }
+// Groups a plan by what StackPilot does with each service.
+function section(t: Plan["steps"][number]) {
+  if (t.execution_mode === "remote" && t.intent !== "retire")
+    return "Using remote services";
+  if (t.intent === "reuse") return "Already running";
+  if (t.execution_mode === "external") return "External services";
+  if (t.intent === "stop" || t.intent === "retire") return "Will stop";
+  if (t.intent === "restart") return "Will restart";
+  return t.execution_mode === "docker"
+    ? "Will start Docker containers"
+    : "Will start locally";
+}
+export function Skipped({ items }: { items?: Item[] | null }) {
+  if (!items?.length) return null;
+  return (
+    <section className="flow-card" aria-label="Excluded local dependencies">
+      <strong>Excluded local dependencies</strong>
+      {items.map((i) => (
+        <div key={i.service_id}>
+          {i.name}
+          <small className="block">{i.reason}</small>
+        </div>
+      ))}
+    </section>
+  );
+}
 export function Preview({ run }: { run: Run }) {
   const f = useFlow(),
     p = f.plan;
@@ -138,73 +164,91 @@ export function Preview({ run }: { run: Run }) {
           <small>
             {p.steps.filter((t) => t.intent === "reuse").length} running ·{" "}
             {p.steps.filter((t) => t.execution_mode === "external").length}{" "}
-            external · {p.steps.filter((t) => t.optional).length} optional
+            external ·{" "}
+            {p.steps.filter((t) => t.execution_mode === "remote").length} remote
+            · {p.steps.filter((t) => t.optional).length} optional
           </small>
         </div>
+        {p.remote_environment && (
+          <p className="environment-banner">
+            Remote environment <strong>{p.remote_environment}</strong>
+          </p>
+        )}
         {p.warnings?.map((w, i) => (
           <p key={i} className="sp-warning">
             {w}
           </p>
         ))}
-        {p.steps.map((t) => {
-          const n = t.review ?? f.items.find((i) => i.id === t.service_id);
-          return (
-            <details
-              className="flow-card"
-              key={t.service_id}
-              open={!!(t.review || t.problem)}
-            >
-              <summary>
-                <strong>{t.name}</strong> · {t.execution_mode} · {t.intent}
-                {t.root && " · Requested"}
-                {t.shared && " · Shared"}
-                {t.optional && " · Optional"}
-                {t.ready && " · Ready"}
-                {t.review && " · Review command"}
-              </summary>
-              {t.problem && <p className="red">{t.problem}</p>}
-              {t.gates?.map((e) => (
-                <p key={e.id}>
-                  {e.source_service_id
-                    ? f.name(e.source_service_id)
-                    : "Requested service"}{" "}
-                  · {e.startup_condition}{" "}
-                  {n?.endpoints
-                    .filter((ep) => ep.id === e.target_endpoint_id)
-                    .map(mapping)}{" "}
-                  · {e.startup_timeout_ms} ms
-                </p>
-              ))}
-              {t.requires?.map((d) => (
-                <p key={d.id}>
-                  Wait for{" "}
-                  {f.name(stop ? d.source_service_id! : d.target_service_id)}
-                </p>
-              ))}
-              {n && (
-                <>
-                  {n.executable && (
-                    <pre>
-                      {n.working_directory}
-                      {"\n"}
-                      {command(n)}
-                    </pre>
-                  )}
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      close();
-                      run("edit", n);
-                    }}
+        {Array.from(new Set(p.steps.map(section))).map((name) => (
+          <section className="flow-stack" key={name} aria-label={name}>
+            <h3>{name}</h3>
+            {p.steps
+              .filter((t) => section(t) === name)
+              .map((t) => {
+                const n = t.review ?? f.view(t.service_id);
+                return (
+                  <details
+                    className="flow-card"
+                    key={t.service_id}
+                    open={!!(t.review || t.problem)}
                   >
-                    Edit Configuration
-                  </Button>
-                </>
-              )}
-            </details>
-          );
-        })}
+                    <summary>
+                      <strong>{t.name}</strong> · {t.execution_mode} ·{" "}
+                      {t.intent}
+                      {t.root && " · Requested"}
+                      {t.shared && " · Shared"}
+                      {t.optional && " · Optional"}
+                      {t.ready && " · Ready"}
+                      {t.review && " · Review command"}
+                    </summary>
+                    {t.problem && <p className="red">{t.problem}</p>}
+                    {t.gates?.map((e) => (
+                      <p key={e.id}>
+                        {e.source_service_id
+                          ? f.name(e.source_service_id)
+                          : "Requested service"}{" "}
+                        · {e.startup_condition}{" "}
+                        {n?.endpoints
+                          .filter((ep) => ep.id === e.target_endpoint_id)
+                          .map(mapping)}{" "}
+                        · {e.startup_timeout_ms} ms
+                      </p>
+                    ))}
+                    {t.requires?.map((d) => (
+                      <p key={d.id}>
+                        Wait for{" "}
+                        {f.name(
+                          stop ? d.source_service_id! : d.target_service_id,
+                        )}
+                      </p>
+                    ))}
+                    {n && (
+                      <>
+                        {n.executable && (
+                          <pre>
+                            {n.working_directory}
+                            {"\n"}
+                            {command(n)}
+                          </pre>
+                        )}
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            close();
+                            run("edit", n);
+                          }}
+                        >
+                          Edit Configuration
+                        </Button>
+                      </>
+                    )}
+                  </details>
+                );
+              })}
+          </section>
+        ))}
+        <Skipped items={p.skipped} />
         {!!p.preserved?.length && (
           <div className="flow-card">
             <strong>Containers that keep running</strong>
@@ -222,8 +266,7 @@ export function Preview({ run }: { run: Run }) {
             </summary>
             {p.excluded.map((id) => (
               <p key={id}>
-                {f.name(id)} ·{" "}
-                {f.items.find((x) => x.id === id)?.execution_mode} ·{" "}
+                {f.name(id)} · {f.view(id)?.execution_mode} ·{" "}
                 {f.controls.byId.get(id)?.state}
                 {f.incoming(id).length > 1 ? " · Shared" : ""}
               </p>
@@ -374,18 +417,25 @@ export function Progress({ run }: { run: Run }) {
                   </small>
                   {n && (
                     <div className="sp-row">
-                      {["failed", "checking", "blocked"].includes(t.state) && (
-                        <button onClick={() => run("health", n)}>
-                          Inspect
+                      {t.execution_mode !== "remote" &&
+                        ["failed", "checking", "blocked"].includes(t.state) && (
+                          <button onClick={() => run("health", n)}>
+                            Inspect
+                          </button>
+                        )}
+                      {t.execution_mode === "remote" ? (
+                        <button onClick={() => run("connections", n)}>
+                          Connections
+                        </button>
+                      ) : (
+                        <button
+                          title="View Logs"
+                          aria-label={"View Logs for " + t.name}
+                          onClick={() => run("logs", n)}
+                        >
+                          <SquareTerminal size={16} />
                         </button>
                       )}
-                      <button
-                        title="View Logs"
-                        aria-label={"View Logs for " + t.name}
-                        onClick={() => run("logs", n)}
-                      >
-                        <SquareTerminal size={16} />
-                      </button>
                     </div>
                   )}
                 </div>

@@ -116,7 +116,9 @@ export function Links({
                     {info
                       ? "No endpoint"
                       : local
-                        ? (n.docker ? "Container" : "Process") + " · Running"
+                        ? n.execution_mode === "remote"
+                          ? "Remote endpoint · Availability"
+                          : (n.docker ? "Container" : "Process") + " · Running"
                         : "Choose endpoint"}
                   </option>
                   {n.endpoints.map((ep) => (
@@ -186,9 +188,11 @@ export function Links({
                   Auto-start{" "}
                   {auto
                     ? ""
-                    : local
-                      ? "disabled · Allow automatic startup under Management"
-                      : "disabled · Externally managed"}
+                    : n.execution_mode === "remote"
+                      ? "disabled · Managed remotely"
+                      : local
+                        ? "disabled · Allow automatic startup under Management"
+                        : "disabled · Externally managed"}
                 </label>
               </>
             )}
@@ -261,8 +265,7 @@ function Overview({ item, reverse }: { item: Service; reverse: boolean }) {
         <div className="flow-line" key={d.id}>
           {f.name(id)} {reverse ? "←" : "→"} {f.name(next)}
           <small>
-            {d.relationship_type} ·{" "}
-            {f.items.find((n) => n.id === next)?.execution_mode}{" "}
+            {d.relationship_type} · {f.view(next)?.execution_mode}{" "}
             {f.incoming(next).length > 1 ? "· Shared" : ""}{" "}
             {!d.enabled
               ? "· Disabled"

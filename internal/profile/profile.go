@@ -56,17 +56,19 @@ type Service struct {
 }
 
 type Profile struct {
-	ID          string                 `json:"id"`
-	Workspace   string                 `json:"workspace_id"`
-	Name        string                 `json:"name"`
-	Description string                 `json:"description"`
-	Icon        string                 `json:"icon"`
-	Color       string                 `json:"color"`
-	Default     bool                   `json:"is_default"`
-	Services    []Service              `json:"services"`
-	Variables   []environment.Variable `json:"variables"`
-	Created     string                 `json:"created_at"`
-	Updated     string                 `json:"updated_at"`
+	ID          string `json:"id"`
+	Workspace   string `json:"workspace_id"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Icon        string `json:"icon"`
+	Color       string `json:"color"`
+	Default     bool   `json:"is_default"`
+	// Remote names the remote environment. Empty means none.
+	Remote    string                 `json:"remote_environment_id"`
+	Services  []Service              `json:"services"`
+	Variables []environment.Variable `json:"variables"`
+	Created   string                 `json:"created_at"`
+	Updated   string                 `json:"updated_at"`
 }
 
 type Changes struct {
@@ -75,6 +77,7 @@ type Changes struct {
 	Icon        *string                 `json:"icon"`
 	Color       *string                 `json:"color"`
 	Default     *bool                   `json:"is_default"`
+	Remote      *string                 `json:"remote_environment_id"`
 	Services    *[]Service              `json:"services"`
 	Variables   *[]environment.Variable `json:"variables"`
 }
@@ -117,6 +120,9 @@ func (p *Profile) apply(c Changes) {
 	if c.Default != nil {
 		p.Default = *c.Default
 	}
+	if c.Remote != nil {
+		p.Remote = *c.Remote
+	}
 	if c.Services != nil {
 		p.Services = *c.Services
 	}
@@ -136,6 +142,7 @@ type Known struct {
 type Context struct {
 	Services map[string]Known
 	Secrets  map[string]bool
+	Remote   map[string]bool
 	Host     func(string) bool
 }
 
@@ -159,6 +166,9 @@ func (p *Profile) validate(c Context, previous *Profile, services bool) error {
 	}
 	if !color.MatchString(p.Color) {
 		fields["color"] = "Use a six-digit hex color"
+	}
+	if p.Remote != "" && !c.Remote[p.Remote] {
+		fields["remote_environment_id"] = "Choose a remote environment of this workspace"
 	}
 	variables := func(prefix string, list, old []environment.Variable) {
 		var problems environment.Fields
@@ -189,7 +199,7 @@ func (p *Profile) validate(c Context, previous *Profile, services bool) error {
 			fields[at+"participation"] = "Choose inherit, root, available or excluded"
 		}
 		switch s.Mode {
-		case "", "external":
+		case "", "external", "remote": // The plan reports missing remote endpoints.
 		case "local":
 			if !known.Local {
 				fields[at+"execution_mode"] = known.Name + " needs a working directory and executable for Local"
@@ -199,7 +209,7 @@ func (p *Profile) validate(c Context, previous *Profile, services bool) error {
 				fields[at+"execution_mode"] = known.Name + " has no registered container"
 			}
 		default:
-			fields[at+"execution_mode"] = "Choose local, docker or external"
+			fields[at+"execution_mode"] = "Choose local, docker, external or remote"
 		}
 		if !slices.Contains([]string{"", "running", "ready"}, s.Condition) {
 			fields[at+"startup_condition"] = "Choose running or ready"
@@ -230,7 +240,7 @@ func (p *Profile) validate(c Context, previous *Profile, services bool) error {
 
 // List reads all profiles of a workspace, ordered by name.
 func List(ctx context.Context, tx *sql.Tx, workspace string, variables []environment.Variable) ([]Profile, error) {
-	rows, err := tx.QueryContext(ctx, "SELECT id,workspace_id,name,description,icon,color,is_default,created_at,updated_at FROM profiles WHERE workspace_id=? ORDER BY name_key", workspace)
+	rows, err := tx.QueryContext(ctx, "SELECT id,workspace_id,name,description,icon,color,is_default,ifnull(remote_environment_id,''),created_at,updated_at FROM profiles WHERE workspace_id=? ORDER BY name_key", workspace)
 	if err != nil {
 		return nil, err
 	}
@@ -239,7 +249,7 @@ func List(ctx context.Context, tx *sql.Tx, workspace string, variables []environ
 	index := map[string]int{}
 	for rows.Next() {
 		p := Profile{Services: []Service{}}
-		if err = rows.Scan(&p.ID, &p.Workspace, &p.Name, &p.Description, &p.Icon, &p.Color, &p.Default, &p.Created, &p.Updated); err != nil {
+		if err = rows.Scan(&p.ID, &p.Workspace, &p.Name, &p.Description, &p.Icon, &p.Color, &p.Default, &p.Remote, &p.Created, &p.Updated); err != nil {
 			return nil, err
 		}
 		p.Variables = environment.Select(variables, environment.Owner{Workspace: workspace, Profile: p.ID})
@@ -287,9 +297,9 @@ func write(ctx context.Context, tx *sql.Tx, p *Profile, previous *Profile) error
 		}
 	}
 	key := cases.Fold().String(p.Name)
-	_, err := tx.ExecContext(ctx, `INSERT INTO profiles(id,workspace_id,name,name_key,description,icon,color,is_default,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)
- ON CONFLICT(id) DO UPDATE SET name=excluded.name,name_key=excluded.name_key,description=excluded.description,icon=excluded.icon,color=excluded.color,is_default=excluded.is_default,updated_at=excluded.updated_at`,
-		p.ID, p.Workspace, p.Name, key, p.Description, p.Icon, p.Color, p.Default, p.Created, p.Updated)
+	_, err := tx.ExecContext(ctx, `INSERT INTO profiles(id,workspace_id,name,name_key,description,icon,color,is_default,remote_environment_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,nullif(?,''),?,?)
+ ON CONFLICT(id) DO UPDATE SET name=excluded.name,name_key=excluded.name_key,description=excluded.description,icon=excluded.icon,color=excluded.color,is_default=excluded.is_default,remote_environment_id=excluded.remote_environment_id,updated_at=excluded.updated_at`,
+		p.ID, p.Workspace, p.Name, key, p.Description, p.Icon, p.Color, p.Default, p.Remote, p.Created, p.Updated)
 	if err != nil {
 		return unique(err)
 	}
@@ -375,6 +385,9 @@ func Copy(ctx context.Context, tx *sql.Tx, source Profile, workspace string, rem
 			result = append(result, v)
 		}
 		return result
+	}
+	if p.Remote != "" {
+		p.Remote = remap(p.Remote)
 	}
 	p.Variables = variables(source.Variables)
 	p.Services = []Service{}

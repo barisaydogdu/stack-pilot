@@ -3,6 +3,7 @@ import { KeyRound, Pencil, Plus, Trash2 } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import { ApiError } from "../../services/api";
 import { Modal } from "../services/common";
+import { clientExposed } from "../remote/api";
 import { useActions } from "../workspaces/actions";
 import {
   blank,
@@ -303,6 +304,12 @@ export function VariableDialog({
               </small>
               <Problem text={errors.value} />
             </label>
+          )}
+          {clientExposed(v.key.trim()) && (
+            <p className="sp-warning">
+              Every browser user can read {v.key.trim()}. Do not use a secret
+              here.
+            </p>
           )}
           {flagged && (
             <div className="sp-row flex-wrap">

@@ -380,7 +380,7 @@ func TestImportRejectsUntrustedInput(t *testing.T) {
 		"depth":      {head + "x: " + strings.Repeat("[", 60) + strings.Repeat("]", 60), "nested"},
 		"documents":  {head + "---\nversion: 1\n", "single"},
 		"size":       {strings.Repeat("#", 300<<10), "exceeds"},
-		"mode":       {strings.Replace(svc, "mode: local", "mode: remote", 1), "remote"},
+		"mode":       {strings.Replace(svc, "mode: local", "mode: tunnel", 1), "tunnel"},
 		"dependency": {svc + "    directory: .\n    dependencies:\n      - service: nothing\n", "Unknown service"},
 		"cycle":      {head + "environment:\n  A: ${B}\n  B: ${A}\n" + strings.TrimPrefix(svc, head) + "    directory: .\n", "→"},
 		"duplicate":  {head + "environment:\n  A: x\n  A: y\n", "already"},
@@ -423,6 +423,22 @@ func TestDocumentedConfiguration(t *testing.T) {
 	}
 	r := decode[portable.Report](t, l.api("POST", endpoint+"/import", map[string]any{"content": content, "root_directory": l.dir}, 201))
 	if !r.Valid || len(r.Services) != 2 || len(r.Profiles) != 1 {
+		t.Fatalf("%+v", r)
+	}
+
+	raw, err = os.ReadFile("../../docs/hybrid-development.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, content, _ = strings.Cut(string(raw), "```yaml\n")
+	content, _, _ = strings.Cut(content, "```")
+	for _, dir := range []string{"storefront", "inventory-api"} {
+		if err = os.Mkdir(filepath.Join(l.dir, dir), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r = decode[portable.Report](t, l.api("POST", endpoint+"/import", map[string]any{"content": content, "name": "Hybrid", "root_directory": l.dir}, 201))
+	if !r.Valid || len(r.Services) != 4 || len(r.Profiles) != 2 || len(r.Remote) != 2 || len(r.Missing) != 0 {
 		t.Fatalf("%+v", r)
 	}
 }

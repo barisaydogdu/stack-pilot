@@ -12,6 +12,7 @@ import {
   RuntimeBar,
   Review,
 } from "./RuntimeControls";
+import { useNavigate } from "react-router-dom";
 import { useState, lazy, Suspense } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as Menu from "@radix-ui/react-dropdown-menu";
@@ -49,25 +50,51 @@ import {
   type Service,
   type Config,
 } from "./model";
+import {
+  effective,
+  failing,
+  modes,
+  primary,
+  remote,
+  states,
+  useConnections,
+} from "../remote/api";
+import { ModeDialog, supported } from "../remote/ModeDialog";
+import "../remote/remote.css";
 import "./services.css";
 const Panel = lazy(() => import("../logs/Panel"));
 const Wizard = lazy(() => import("./Wizard"));
 const ContainerWizard = lazy(() => import("./ContainerWizard"));
+const RemoteWizard = lazy(() => import("../remote/RemoteWizard"));
 const columns = {
   name: "Service",
-  runtime: "Runtime",
+  execution_mode: "Mode",
+  runtime: "Runtime / Availability",
   health: "Health",
+  endpoints: "Effective Endpoint",
   dependencies: "Dependencies",
+  uptime: "Uptime",
   category: "Category",
   project_type: "Project Type",
-  execution_mode: "Mode",
   executable: "Command / Container",
-  endpoints: "Endpoints",
   enabled: "Configuration",
   pid: "PID",
-  uptime: "Uptime",
 };
 export type Column = keyof typeof columns;
+// Container ports resolve on the server, so prefer the resolved address.
+function Effective({ item: s, address }: { item: Service; address?: string }) {
+  const main = primary(s.endpoints);
+  if (!main) return "No endpoints";
+  return (
+    <code
+      className="truncate block effective"
+      title={s.endpoints.map(mapping).join("\n")}
+    >
+      {address ?? main.host + ":" + main.port}
+      {s.endpoints.length > 1 && " +" + (s.endpoints.length - 1)}
+    </code>
+  );
+}
 const keys = Object.keys(columns) as Column[];
 const infra = [
   "database",
@@ -98,7 +125,7 @@ export function Dashboard({
   const { notify } = useActions();
   const client = useQueryClient();
   const {
-    data: items = [],
+    data: saved = [],
     isPending,
     isError,
     refetch,
@@ -107,14 +134,21 @@ export function Dashboard({
     queryFn: ({ signal }) => services.list(id, signal),
     staleTime: 0,
   });
+  const { data: connections } = useConnections(id, saved.length > 0);
+  const connection = (key: string) =>
+    connections?.find((c) => c.service_id === key);
+  const items = saved.map((s) => effective(s, connection(s.id)));
+  const original = (s: Service) => saved.find((x) => x.id === s.id) ?? s;
+  const navigate = useNavigate();
+  const [switching, stage] = useState<{ item: Service; mode: string }>();
   const [active, setActive] = useState<{ action: Action; item: Service }>();
   const controls = useRuntime(
     id,
     items,
     active?.action === "view" ? active.item.id : "",
   );
-  const [picking, pick] = useState(false);
-  const flow = useWorkspaceFlow(id, items, controls, close);
+  const [picking, pick] = useState<"container" | "remote">();
+  const flow = useWorkspaceFlow(id, saved, controls, close);
   const removing =
     active?.action === "remove" &&
     !!controls.byId.get(active.item.id)?.process_group_id;
@@ -137,7 +171,7 @@ export function Dashboard({
   function close() {
     setActive(undefined);
     setAdding(false);
-    pick(false);
+    pick(undefined);
   }
   const mutate = useMutation({
     mutationFn: (change: () => Promise<Service | void>) => change(),
@@ -147,6 +181,7 @@ export function Dashboard({
     await Promise.all([
       client.invalidateQueries({ queryKey: ["services", id] }),
       client.invalidateQueries({ queryKey: ["runtime", id] }),
+      client.invalidateQueries({ queryKey: ["remote", id] }),
       client.invalidateQueries({ queryKey: ["workspaces"] }),
     ]);
   }
@@ -162,8 +197,37 @@ export function Dashboard({
       logs(item.id);
       return;
     }
+    if (action === "endpoint") {
+      navigate("/workspaces/" + id + "/remote-environments", {
+        state: {
+          service: item.id,
+          environment: connection(item.id)?.remote_environment,
+        },
+      });
+      return;
+    }
+    if (action === "test") {
+      const target = primary(item.endpoints);
+      try {
+        const r = await remote.test(target!.id!);
+        const state = r.availability ?? "unknown";
+        notify(
+          item.name +
+            ": " +
+            states[state] +
+            (failing(state)
+              ? ". " + (r.advice ?? r.error ?? "")
+              : " · " + r.duration_ms.toFixed(0) + " ms"),
+        );
+        await refresh();
+      } catch (e) {
+        notify((e as Error).message);
+      }
+      return;
+    }
     mutate.reset();
     if (
+      action === "connections" ||
       action === "health" ||
       action === "environment" ||
       action === "dependencies" ||
@@ -196,7 +260,7 @@ export function Dashboard({
       notify(e instanceof Error ? e.message : "Unable to update service");
     }
   };
-  const edit = active?.action === "edit" ? active.item : undefined;
+  const edit = active?.action === "edit" ? original(active.item) : undefined;
   async function save(config: Config) {
     await mutate.mutateAsync(() =>
       edit ? services.edit(edit.id, config) : services.create(id, config),
@@ -351,8 +415,8 @@ export function Dashboard({
             <Box size={30} />
             <h2>No services configured</h2>
             <p>
-              Add a local project, a Docker container or an externally managed
-              service.
+              Add a local project, a Docker container, an externally managed
+              service or a remote one.
             </p>
             {addButton}
           </section>
@@ -396,6 +460,7 @@ export function Dashboard({
                 <option value="local">Local</option>
                 <option value="external">External</option>
                 <option value="docker">Docker</option>
+                <option value="remote">Remote</option>
               </select>
               <div className="sp-row">
                 <Button
@@ -576,7 +641,7 @@ export function Dashboard({
                                 if (
                                   (e.target as HTMLElement).closest("td") &&
                                   !(e.target as HTMLElement).closest(
-                                    "button,input",
+                                    "button,input,select",
                                   )
                                 )
                                   run("view", s);
@@ -663,6 +728,40 @@ export function Dashboard({
                                         : ""}
                                       {flow.summary(s).dependencies}
                                     </button>
+                                  ) : k === "execution_mode" ? (
+                                    <select
+                                      className="mode-select"
+                                      aria-label={"Mode of " + s.name}
+                                      title="Change the mode"
+                                      value={s.execution_mode}
+                                      onChange={(e) =>
+                                        stage({
+                                          item: original(s),
+                                          mode: e.target.value,
+                                        })
+                                      }
+                                    >
+                                      <option value={s.execution_mode}>
+                                        {mode(s)}
+                                      </option>
+                                      {supported(original(s), true)
+                                        .filter((m) => m !== s.execution_mode)
+                                        .map((m) => (
+                                          <option key={m} value={m}>
+                                            {modes[m]}
+                                          </option>
+                                        ))}
+                                    </select>
+                                  ) : k === "endpoints" &&
+                                    s.execution_mode !== "remote" ? (
+                                    <Effective
+                                      item={s}
+                                      address={
+                                        primary(
+                                          connection(s.id)?.endpoints ?? [],
+                                        )?.address
+                                      }
+                                    />
                                   ) : k === "pid" ? (
                                     (controls.byId.get(s.id)?.pid ?? "—")
                                   ) : k === "uptime" ? (
@@ -693,13 +792,21 @@ export function Dashboard({
         )}
         {(adding || edit) && (
           <Suspense fallback={<p>Loading configuration…</p>}>
-            {picking || edit?.docker ? (
+            {picking === "remote" ? (
+              <RemoteWizard
+                workspace={workspace}
+                items={items}
+                back={() => pick(undefined)}
+                close={close}
+                done={done}
+              />
+            ) : picking || edit?.docker ? (
               <ContainerWizard
                 workspace={workspace}
                 items={items}
                 item={edit}
                 ports={edit && controls.byId.get(edit.id)?.container?.ports}
-                back={() => pick(false)}
+                back={() => pick(undefined)}
                 close={close}
                 done={done}
               />
@@ -710,20 +817,26 @@ export function Dashboard({
                 item={edit}
                 save={save}
                 close={close}
-                containers={() => pick(true)}
+                containers={() => pick("container")}
+                remote={() => pick("remote")}
               />
             )}
           </Suspense>
         )}
         {active &&
-          ["view", "environment", "dependencies", "health"].includes(
-            active.action,
-          ) && (
+          [
+            "view",
+            "connections",
+            "environment",
+            "dependencies",
+            "health",
+          ].includes(active.action) && (
             <Drawer
               key={active.item.id + active.action}
               initial={active.action}
               controls={controls}
               item={items.find((s) => s.id === active.item.id) ?? active.item}
+              saved={original(active.item)}
               items={items}
               run={run}
               close={close}
@@ -784,6 +897,14 @@ export function Dashboard({
               </Button>
             </footer>
           </Modal>
+        )}
+        {switching && (
+          <ModeDialog
+            item={switching.item}
+            initial={switching.mode}
+            saved={refresh}
+            close={() => stage(undefined)}
+          />
         )}
         <Review controls={controls} />
         <Preview run={run} />

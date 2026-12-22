@@ -91,6 +91,9 @@ export function Detail() {
             Overview
           </button>
           <Link to={"/workspaces/" + id + "/environment"}>Environment</Link>
+          <Link to={"/workspaces/" + id + "/remote-environments"}>
+            Remote Environments
+          </Link>
           <Link to={"/workspaces/" + id + "/profiles"}>Profiles</Link>
           <button aria-pressed={settings} onClick={() => setSettings(true)}>
             Settings

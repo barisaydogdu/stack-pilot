@@ -31,6 +31,7 @@ import {
   type Summary,
 } from "./api";
 import { Editor } from "./Editor";
+import { modes, useRemote } from "../remote/api";
 import { Transition } from "./Transition";
 import "../services/services.css";
 import "./profiles.css";
@@ -49,6 +50,9 @@ function Profiles({ item }: { item: Workspace }) {
     queryKey: ["services", id],
     queryFn: ({ signal }) => services.list(id, signal),
   });
+  const { data: remotes } = useRemote(id);
+  const environment = (p: Summary) =>
+    remotes?.environments.find((e) => e.id === p.remote_environment_id)?.name;
   const refresh = useProfileRefresh(id);
   const { notify } = useActions();
   const requested = (useLocation().state as { edit?: string } | null)?.edit;
@@ -139,6 +143,7 @@ function Profiles({ item }: { item: Workspace }) {
                   </div>
                   {p.description && <p className="truncate">{p.description}</p>}
                   <small>
+                    {environment(p) && environment(p) + " · "}
                     {plural(p.root_count, "root")} ·{" "}
                     {plural(p.dependency_count, "dependency", "dependencies")} ·{" "}
                     {plural(p.override_count, "environment override")}
@@ -247,6 +252,42 @@ function Profiles({ item }: { item: Workspace }) {
             );
           })}
         </div>
+      )}
+      {data.profiles.length > 0 && items.length > 0 && (
+        <details>
+          <summary>Compare service modes</summary>
+          <div className="service-table">
+            <table aria-label="Service modes by profile">
+              <thead>
+                <tr>
+                  <th>Service</th>
+                  <th>Saved</th>
+                  {data.profiles.map((p) => (
+                    <th key={p.id}>{p.name}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {items.map((s) => (
+                  <tr key={s.id}>
+                    <td>{s.name}</td>
+                    <td>{modes[s.execution_mode]}</td>
+                    {data.profiles.map((p) => {
+                      const o = p.services.find((x) => x.service_id === s.id);
+                      return (
+                        <td key={p.id}>
+                          {o?.participation === "excluded"
+                            ? "Excluded"
+                            : modes[o?.execution_mode || s.execution_mode]}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </details>
       )}
       {(dialog?.kind === "create" || dialog?.kind === "edit") && (
         <Editor

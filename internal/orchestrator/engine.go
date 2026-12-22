@@ -64,6 +64,10 @@ func New(s *service.Manager) *Engine {
 	m := &Engine{ctx: ctx, cancel: cancel, services: s, hub: s.Logs().Hub, running: map[string]*active{}, auto: map[string]string{}, retained: map[string]string{}, pinned: map[string]claim{}, external: map[string]bool{}, profiled: map[string]string{}}
 	m.health = health.New(ctx, m.hub, 8)
 	s.Guard = m.manual
+	s.Readiness = health.Readiness
+	m.health.Credential = func(ctx context.Context, t health.Target) (string, error) {
+		return s.ServiceSecret(ctx, t.Workspace, t.Address.Remote.Secret)
+	}
 	s.SaveLinks = func(ctx context.Context, tx *sql.Tx, n service.Service, edges []service.Relationship) error {
 		snap, err := load(ctx, tx, n.WorkspaceID)
 		if err != nil {
@@ -71,7 +75,7 @@ func New(s *service.Manager) *Engine {
 		}
 		return writeEdges(ctx, tx, snap, n.ID, edges)
 	}
-	sub := m.hub.Subscribe(ctx, events.Filter{Types: map[string]bool{"service.status.changed": true, "service.configuration.changed": true, "health.configuration.changed": true, "monitor.requested": true, "workspace.removed": true, "profile.updated": true, "profile.deleted": true, "profile.applied": true}})
+	sub := m.hub.Subscribe(ctx, events.Filter{Types: map[string]bool{"service.status.changed": true, "service.configuration.changed": true, "health.configuration.changed": true, "monitor.requested": true, "workspace.removed": true, "profile.updated": true, "profile.deleted": true, "profile.applied": true, "profile.application.failed": true, "remote.environment.updated": true, "remote.endpoint.updated": true, "orchestration.completed": true, "orchestration.failed": true, "orchestration.cancelled": true}})
 	m.wg.Go(func() {
 		defer sub.Close()
 		for {
@@ -109,6 +113,9 @@ func (m *Engine) Close() {
 }
 
 func (m *Engine) target(s Snapshot, c health.Check, state process.Status) health.Target {
+	if s.Nodes[c.Service].Mode == "remote" {
+		state.Execution = "" // A leftover local process says nothing about the remote one.
+	}
 	address, _ := m.services.Address(s.Nodes[c.Service], s.Endpoints[c.Endpoint])
 	return health.Target{Check: c, Workspace: s.Nodes[c.Service].WorkspaceID, Execution: state.Execution, Address: address}
 }
@@ -126,7 +133,7 @@ func (m *Engine) sync(w string) {
 	for ep, c := range s.Checks {
 		n := s.Nodes[c.Service]
 		r := m.services.Status(n)
-		if c.Enabled && (r.State == "running" || n.Mode == "external" && m.external[ep]) {
+		if c.Enabled && (n.Mode != "remote" && r.State == "running" || n.Mode == "external" && m.external[ep] || n.Mode == "remote" && m.external[ep] && m.consumedLocked(s, n.ID)) {
 			targets[ep] = m.target(s, c, r)
 		}
 	}
@@ -241,7 +248,7 @@ func (m *Engine) preview(ctx context.Context, w string, r Request, execute bool)
 	for _, step := range p.Steps {
 		resource := s.Nodes[step.ID].Resource()
 		a.members[resource] = true
-		a.exclusive[resource] = step.Intent == "stop" || step.Intent == "restart" || step.Intent == "handoff"
+		a.exclusive[resource] = step.Intent == "stop" || step.Intent == "restart" || step.Intent == "handoff" || step.Intent == "retire"
 		if step.Review != nil && !step.Optional {
 			return nil, process.ErrTrust
 		}
@@ -259,7 +266,7 @@ func (m *Engine) preview(ctx context.Context, w string, r Request, execute bool)
 	run, cancel := context.WithCancel(m.ctx)
 	a.cancel = cancel
 	for _, step := range p.Steps {
-		if step.Mode == "external" {
+		if observed(s.Nodes[step.ID]) {
 			for _, d := range step.Gates {
 				m.external[d.Endpoint] = true
 			}

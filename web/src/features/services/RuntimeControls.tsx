@@ -7,6 +7,7 @@ import { Play, Square, RotateCw, Copy, X } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import { Modal, useCopy } from "./common";
 import { command, controllable, type Service } from "./model";
+import { failing } from "../remote/api";
 import { active, label, uptime, type Controls, type Runtime } from "./runtime";
 const operations = { start: Play, stop: Square, restart: RotateCw };
 const actions = ["start", "stop", "restart"] as const;
@@ -14,9 +15,21 @@ const title = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
 
 export function Indicator({ item, r }: { item: Service; r?: Runtime }) {
   const text = label(item, r);
+  const state = item.availability;
   return (
     <span
-      className={"runtime " + text.toLowerCase()}
+      className={
+        "runtime " +
+        (item.execution_mode !== "remote"
+          ? text.toLowerCase()
+          : state === "available"
+            ? "available"
+            : state === "missing" || failing(state)
+              ? "failing"
+              : ["degraded", "not_approved"].includes(state ?? "")
+                ? "attention"
+                : "")
+      }
       title={
         r?.last_error ??
         (text === "Unknown" ? "No reliable runtime information" : undefined)
@@ -46,7 +59,24 @@ export function Buttons({
         active(controls.byId.get(e.source_service_id!)),
     );
   const r = controls.byId.get(item.id);
-  if (!r || !controllable(item)) return null;
+  if (!r) return null;
+  if (!controllable(item)) {
+    // The local process may outlive a switch to Remote until it is applied.
+    if (item.execution_mode !== "remote" || !active(r)) return null;
+    return (
+      <Button
+        variant={full ? "outline" : "ghost"}
+        size={full ? "sm" : "icon"}
+        title={"Stop the local process of " + item.name}
+        aria-label={"Stop the local process of " + item.name}
+        disabled={controls.busy}
+        onClick={() => controls.run("stop", item)}
+      >
+        <Square />
+        {full && "Stop local process"}
+      </Button>
+    );
+  }
   const available = {
     start: item.enabled && ["stopped", "failed", "exited"].includes(r.state),
     stop: ["running", "starting"].includes(r.state),
@@ -118,7 +148,13 @@ export function RuntimeBar({
     items.some((s) => s.docker) ||
     f.edges.some((e) => e.enabled && e.relationship_type !== "informational") ||
     Object.keys(f.checks).length > 0;
-  const states = items.map((s) => label(s, c.byId.get(s.id)));
+  const remote = items.filter((s) => s.execution_mode === "remote");
+  const down = remote.filter(
+    (s) => s.availability === "missing" || failing(s.availability),
+  ).length;
+  const states = items
+    .filter((s) => s.execution_mode !== "remote")
+    .map((s) => label(s, c.byId.get(s.id)));
   const summary = [
     "Running",
     "Stopped",
@@ -150,6 +186,12 @@ export function RuntimeBar({
               </span>
             ) : null;
           })}
+          {remote.length > 0 && (
+            <span className={"runtime " + (down ? "failing" : "external")}>
+              {remote.length} Remote
+              {down > 0 && " · " + down + " unavailable"}
+            </span>
+          )}
           {c.unavailable && <span role="alert">Runtime unavailable</span>}
         </div>
         <div className="sp-row flex-wrap">
@@ -291,7 +333,12 @@ export function RuntimeDetails({ item, controls }: Props) {
           </Button>
         )}
       </div>
-      {item.execution_mode === "external" ? (
+      {item.execution_mode === "remote" ? (
+        <p>
+          Remote services are managed outside StackPilot. Open Connections for
+          its endpoint, availability and consumers.
+        </p>
+      ) : item.execution_mode === "external" ? (
         <p>Managed externally. Configure availability under Health Checks.</p>
       ) : (
         r && (

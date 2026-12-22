@@ -1,6 +1,6 @@
 # Project progress
 
-Phase 7 is implemented as of 2026-12-22. StackPilot 0.7.0 runs locally on Linux. Docker behavior is verified with a fake engine only, because no Docker Engine was available. The system keyring integration was not exercised against a real keyring. Phase 8 remains planned.
+Phase 8 is implemented as of 2026-12-22. StackPilot 0.8.0 runs locally on Linux. Docker behavior is verified with a fake engine only, because no Docker Engine was available. The system keyring integration was not exercised against a real keyring. Remote services are verified with local fixtures only. Phase 9 remains planned.
 
 ## Delivered
 
@@ -20,6 +20,66 @@ Phase 7 is implemented as of 2026-12-22. StackPilot 0.7.0 runs locally on Linux.
 - Phase 6 adds optional [Docker integration](docs/docker-integration.md) for containers that already exist. Migration 005 stores registrations.
 
 - Phase 7 adds [environment management](docs/environment-management.md), [development profiles](docs/development-profiles.md) and [portable configuration](docs/workspace-configuration.md). Migration 006 stores variables, secret references and profiles. The [roadmap](ROADMAP.md) was revised.
+
+- Phase 8 adds [hybrid development](docs/hybrid-development.md) with [remote environments](docs/remote-environments.md) and [endpoint references](docs/service-endpoint-resolution.md). Migration 007 stores environments, endpoints and reference keys.
+
+## Phase 8 acceptance
+
+- [x] Existing workspace functionality works.
+- [x] Existing native process management works.
+- [x] Existing Docker integration remains functional, verified with the fake engine.
+- [x] Existing dependency orchestration works.
+- [x] Existing centralized logs work.
+- [x] Existing environment precedence is preserved.
+- [x] Development profiles remain functional.
+- [x] Remote environments can be created.
+- [x] Remote-only services can be registered.
+- [x] Services can have multiple remote endpoints.
+- [x] Services support different remote environments.
+- [x] Local and Remote switching works.
+- [x] Endpoint interpolation works.
+- [x] Named endpoint resolution works.
+- [x] Environment mappings work.
+- [x] Remote availability checks work.
+- [x] Failed required remote checks block relevant startup.
+- [x] Optional remote failures produce warnings.
+- [x] Remote dependencies do not launch locally.
+- [x] Unnecessary local dependencies are excluded.
+- [x] Shared infrastructure remains protected.
+- [x] Selective restart behavior works.
+- [x] Profile switching provides impact previews.
+- [x] Remote services have no lifecycle control buttons.
+- [x] Credentials are excluded from diagnostics.
+- [x] Imported endpoints require review.
+- [x] YAML import and export support remote configuration.
+- [x] Real application connectivity is verified with local fixtures.
+- [x] Backend tests pass.
+- [x] Race detector passes for tested scenarios.
+- [x] Frontend tests pass.
+- [x] Production build succeeds.
+- [x] Documentation is updated.
+- [x] Phase 9 has not been implemented prematurely.
+
+## Phase 8 verification
+
+Starting commit dc09b84 on origin/development, Linux amd64, Go 1.27.5, Node.js 24 and installed Chrome.
+
+| Check | Result |
+| --- | --- |
+| Baseline | Go suite, TypeScript and 47 Vitest tests passed before changes. |
+| go test ./... and go vet ./... | Passed. |
+| go test -race -count=1 ./... | All packages passed with no race reported. No C compiler driver is installed, so a temporary wrapper called the installed cc1, assembler and linker. It detected a deliberate race first. |
+| Vitest, ESLint, TypeScript | 61 tests passed. Lint and strict types are clean. |
+| make build | Passed. Vite warns that a chunk exceeds 500 kB. |
+| Chrome | All 13 scenarios passed, in two runs. The first run had one failure, a test that read table cells by position after the columns were reordered. It passed after the update. |
+
+The hybrid browser scenario starts five local Node processes and four independent HTTP servers. Requests through Storefront and Order API reached the local Inventory API, then the Staging fixture after the switch, and the local one again after switching back. The Development fixture received no application request. Interrupting Staging degraded Order API and stopped nothing. Stop All ended every managed process while remote and external fixtures and the protected container kept running. Screenshots were taken at 1366×768, 1440×900 and 1920×1080 and a selection was reviewed.
+
+Browser testing found three defects, fixed in this phase: overlapping toolbar buttons on the Remote Environments page, a warning that unaffected consumers could lose connectivity when a service moved to Remote, and a readiness count for local dependencies that a remote service does not use.
+
+Not exercised: deployed remote systems, a VPN, public DNS, certificates from a public authority, a real Docker Engine, a real keyring, Fedora and browsers other than Chrome. TLS was tested with a local server and a private CA. Remote PostgreSQL, Redis, Valkey, AMQP and gRPC endpoints were not tested against deployed servers.
+
+Known limits are listed in [hybrid development](docs/hybrid-development.md#limits).
 
 ## Phase 7 acceptance
 

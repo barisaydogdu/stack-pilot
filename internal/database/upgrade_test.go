@@ -7,6 +7,7 @@ import (
 	"testing/fstest"
 	"time"
 
+	"stackpilot/internal/endpoint"
 	"stackpilot/internal/filesystem"
 	"stackpilot/internal/process"
 	"stackpilot/internal/service"
@@ -165,7 +166,7 @@ func TestPhaseFourUpgradeKeepsTrustedEndpoint(t *testing.T) {
 		t.Fatal(err)
 	}
 	exe := "sleep"
-	endpoint := service.Endpoint{ID: "endpoint", Name: "API", Host: "127.0.0.1", Port: 8080, Protocol: "http"}
+	endpoint := service.Endpoint{ID: "endpoint", Key: "api", Name: "API", Host: "127.0.0.1", Port: 8080, Protocol: "http"}
 	n := service.Service{ID: "worker", Config: service.Config{Endpoints: []service.Endpoint{endpoint}}}
 	legacyService(t, old, "existing", n.ID, "Worker", dir, stamp)
 	if _, err = old.ExecContext(ctx, `INSERT INTO service_endpoints(id,service_id,position,name,name_key,protocol,host,port,path,is_primary) VALUES('endpoint','worker',0,'API','api','http','127.0.0.1',8080,'',0)`); err != nil {
@@ -245,5 +246,76 @@ func TestPhaseFiveUpgradeKeepsLinksAndChecks(t *testing.T) {
 	got, err := service.New(db, roots, process.New(roots, time.Second, 1)).Get(ctx, "b")
 	if err != nil || got.Docker != nil || got.Mode != "local" || got.Endpoints[0].ID != "ep" || got.Endpoints[0].Container != "" {
 		t.Fatal(got, err)
+	}
+}
+
+func TestPhaseSevenUpgradeAssignsKeys(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "phase7.db")
+	old, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := fstest.MapFS{}
+	for _, name := range []string{"001_workspaces.sql", "002_services.sql", "003_command_trust.sql", "004_dependencies.sql", "005_docker_services.sql", "006_environments_profiles.sql"} {
+		body, err := migrations.Files.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[name] = &fstest.MapFile{Data: body}
+	}
+	if err = migrate(ctx, old, files); err != nil {
+		t.Fatal(err)
+	}
+	stamp := "2026-01-01T00:00:00.000000000Z"
+	if _, err = old.ExecContext(ctx, `INSERT INTO workspaces(id,name,name_key,description,root_directory,icon,color,is_pinned,created_at,updated_at) VALUES('w','Project','project','','','layers','#818CF8',0,?,?)`, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+	for id, name := range map[string]string{"a": "Order API", "b": "Order-API", "c": "ÖÇ", "d": "--Stock  v2--"} {
+		legacyService(t, old, "w", id, name, dir, stamp)
+	}
+	for _, statement := range []string{
+		`INSERT INTO service_endpoints(id,service_id,position,name,name_key,protocol,host,port,path,is_primary) VALUES('e1','a',0,'Public API','public api','http','127.0.0.1',8080,'',1),('e2','a',1,'public.api','public.api','http','127.0.0.1',8081,'',0)`,
+		`INSERT INTO profiles(id,workspace_id,name,name_key,description,icon,color,is_default,created_at,updated_at) VALUES('p','w','Backend','backend','','layers','#818CF8',0,'x','x')`,
+		`INSERT INTO profile_services(profile_id,service_id,workspace_id,participation,execution_mode,startup_condition,endpoints_json) VALUES('p','a','w','root','external','ready','[]')`,
+	} {
+		if _, err = old.ExecContext(ctx, statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old.Close()
+	db, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	roots, err := filesystem.New(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := service.New(db, roots, process.New(roots, time.Second, 1))
+	c, err := m.Configuration(ctx, "w", "p")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o := c.Profile.Service("a"); o.Mode != "external" || o.Condition != "ready" || o.Participation != "root" || c.Profile.Remote != "" {
+		t.Fatalf("the profile override changed: %+v", o)
+	}
+	keys := map[string]bool{}
+	for _, s := range c.Services {
+		if !endpoint.ValidKey(s.Key) || keys[s.Key] {
+			t.Fatalf("invalid or repeated key %q for %s", s.Key, s.Name)
+		}
+		keys[s.Key] = true
+		if s.ID == "a" && (len(s.Endpoints) != 2 || s.Endpoints[0].Key == s.Endpoints[1].Key || !endpoint.ValidKey(s.Endpoints[1].Key)) {
+			t.Fatalf("%+v", s.Endpoints)
+		}
+		if s.ID == "d" && s.Key != "stock-v2" {
+			t.Fatal(s.Key)
+		}
+	}
+	if !keys["order-api"] {
+		t.Fatal(keys)
 	}
 }

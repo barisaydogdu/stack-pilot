@@ -10,26 +10,31 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync/atomic"
 
 	"github.com/coder/websocket"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	amqp "github.com/rabbitmq/amqp091-go"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
 	rpc "google.golang.org/grpc/health/grpc_health_v1"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 )
 
-func handshake(ctx context.Context, client *http.Client, u *url.URL) error {
+func handshake(ctx context.Context, client *http.Client, transport *http.Transport, u *url.URL) error {
+	dial := transport.DialContext
 	if u.Scheme == "https" {
 		u.Scheme = "wss"
 	} else {
 		u.Scheme = "ws"
 	}
 	// Bound even the close handshake if the peer stops responding.
-	client.Transport.(*http.Transport).DialContext = func(ctxDial context.Context, network, addr string) (net.Conn, error) {
-		conn, err := new(net.Dialer).DialContext(ctxDial, network, addr)
+	transport.DialContext = func(ctxDial context.Context, network, addr string) (net.Conn, error) {
+		conn, err := dial(ctxDial, network, addr)
 		if err == nil {
 			context.AfterFunc(ctx, func() { conn.Close() })
 		}
@@ -38,6 +43,9 @@ func handshake(ctx context.Context, client *http.Client, u *url.URL) error {
 	conn, resp, err := websocket.Dial(ctx, u.String(), &websocket.DialOptions{HTTPClient: client})
 	if err != nil {
 		if resp != nil {
+			if resp.StatusCode == 401 || resp.StatusCode == 403 {
+				return failure{authentication, fmt.Sprintf("WebSocket handshake failed (HTTP %d)", resp.StatusCode)}
+			}
 			return fmt.Errorf("WebSocket handshake failed (HTTP %d)", resp.StatusCode)
 		}
 		return connection(err)
@@ -53,14 +61,39 @@ func (t Target) protocol(ctx context.Context, addr, password string) error {
 		if t.secure() {
 			creds = credentials.NewTLS(t.tlsConfig())
 		}
-		cc, err := grpc.NewClient("passthrough:///"+addr, grpc.WithTransportCredentials(creds), grpc.WithNoProxy(), grpc.WithDisableRetry(), grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(4096)))
+		var last atomic.Pointer[error] // written by the dialer of the connection
+		options := []grpc.DialOption{grpc.WithContextDialer(func(ctx context.Context, addr string) (net.Conn, error) {
+			conn, err := t.dialer().DialContext(ctx, "tcp", addr)
+			if err != nil {
+				last.Store(&err)
+			}
+			return conn, err
+		})}
+		if t.Address.Remote.Auth == "bearer" {
+			ctx = metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+password)
+		}
+		cc, err := grpc.NewClient("passthrough:///"+addr, append(options, grpc.WithTransportCredentials(creds), grpc.WithNoProxy(), grpc.WithDisableRetry(), grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(4096)))...)
 		if err != nil {
 			return connection(err)
 		}
 		defer cc.Close()
 		reply, err := rpc.NewHealthClient(cc).Check(ctx, &rpc.HealthCheckRequest{Service: t.RPC})
 		if err != nil {
-			return fmt.Errorf("gRPC health check failed (%s)", status.Code(err))
+			code := status.Code(err)
+			if code == codes.Unauthenticated || code == codes.PermissionDenied {
+				return failure{authentication, fmt.Sprintf("gRPC health check failed (%s)", code)}
+			}
+			if t.Remote() && code == codes.Unavailable {
+				if failed := last.Load(); failed != nil {
+					return connection(*failed)
+				}
+				if t.secure() {
+					if err := t.verify(ctx, addr); err != nil {
+						return connection(err)
+					}
+				}
+			}
+			return fmt.Errorf("gRPC health check failed (%s)", code)
 		}
 		if reply.Status != rpc.HealthCheckResponse_SERVING {
 			return fmt.Errorf("gRPC health: %s", reply.Status)
@@ -81,13 +114,23 @@ func (t Target) protocol(ctx context.Context, addr, password string) error {
 		cfg.RuntimeParams = nil
 		cfg.ConnectTimeout = ms(t.Timeout)
 		cfg.DialFunc = func(ctx context.Context, _, _ string) (net.Conn, error) {
-			return new(net.Dialer).DialContext(ctx, "tcp", addr)
+			return t.dialer().DialContext(ctx, "tcp", addr)
 		}
+		cfg.LookupFunc = func(_ context.Context, host string) ([]string, error) { return []string{host}, nil }
 		if t.secure() {
 			cfg.TLSConfig = t.tlsConfig()
 		}
 		db, err := pgx.ConnectConfig(ctx, cfg)
 		if err != nil {
+			var denied *pgconn.PgError
+			if errors.As(err, &denied) && strings.HasPrefix(denied.Code, "28") {
+				return failure{authentication, "PostgreSQL rejected the credentials"}
+			}
+			if t.Remote() {
+				if known, ok := connection(err).(failure); ok {
+					return known
+				}
+			}
 			return errors.New("PostgreSQL connection failed. Check credentials, database and TLS")
 		}
 		defer db.Close(ctx)
@@ -97,7 +140,7 @@ func (t Target) protocol(ctx context.Context, addr, password string) error {
 		}
 		return nil
 	}
-	raw, err := new(net.Dialer).DialContext(ctx, "tcp", addr)
+	raw, err := t.dialer().DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return connection(err)
 	}
@@ -122,6 +165,10 @@ func (t Target) protocol(ctx context.Context, addr, password string) error {
 	case "amqp":
 		broker, err := amqp.Open(conn, amqp.Config{SASL: []amqp.Authentication{&amqp.PlainAuth{Username: t.Username, Password: password}}, Vhost: t.VHost, Locale: "en_US", FrameSize: 131072})
 		if err != nil {
+			var denied *amqp.Error
+			if errors.As(err, &denied) && denied.Code == amqp.AccessRefused {
+				return failure{authentication, "AMQP rejected the credentials"}
+			}
 			return errors.New("AMQP handshake failed. Check credentials and virtual host")
 		}
 		defer broker.CloseDeadline(deadline)
@@ -158,7 +205,7 @@ func (t Target) ping(conn net.Conn, password string) error {
 			args = append(args, t.Username)
 		}
 		if !send("OK", append(args, password)...) {
-			return errors.New("Redis authentication failed")
+			return failure{authentication, "Redis authentication failed"}
 		}
 	}
 	if t.Database != "" && !send("OK", "SELECT", t.Database) {

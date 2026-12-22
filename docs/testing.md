@@ -118,3 +118,20 @@ npm --prefix web run e2e -- profiles.spec.ts
 - Playwright creates five services, edits variables, builds two profiles in the editor, reads what the processes received, applies the second profile, checks that only affected services change, then exports and imports the workspace.
 
 No test opens the system keyring. The browser fixture sets `STACKPILOT_SECRET_STORE=session` and server tests use memory storage. To check a real keyring by hand, use a disposable workspace, save a secret with **System keyring**, restart StackPilot, choose **Verify** and delete the secret afterwards.
+
+## Phase 8 verification
+
+```sh
+go test ./internal/endpoint ./internal/health ./internal/database
+go test ./internal/server -run 'Hybrid|Remote|Resolution|ClientExposed|Documented'
+npm --prefix web test
+npm --prefix web run e2e -- hybrid.spec.ts
+```
+
+- Endpoint tests cover formatting by protocol, IPv6, reference parsing and network classes, including mapped metadata addresses.
+- Health tests use local HTTP and TLS servers for each availability state, a private CA, blocked destinations, redirects, credentials and recovery.
+- Server tests start real child processes. They cover hybrid startup, blocked and optional branches, both switch directions, missing configuration, validation, masking, export and import. The example in [hybrid development](hybrid-development.md) is imported by a test.
+- Vitest covers the environment matrix, approval, diagnostics, the mode dialog, mappings, the remote wizard, profile gaps, the hybrid preview and absent lifecycle controls.
+- Playwright runs a complete switch with real traffic. Local Node processes call the addresses from their environment. Separate HTTP servers on random loopback ports play Staging and Development and count requests. The test applies both profiles, reads the responses through Storefront and Order API, interrupts and restores a remote fixture, then stops the workspace and confirms that remote and external fixtures still answer.
+
+No test contacts a system outside this computer. Remote fixtures need **This computer** as network access for that reason. When a browser test changes pages, wait for the new page before using the profile bar, because both pages have one.

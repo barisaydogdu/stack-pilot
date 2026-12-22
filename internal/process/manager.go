@@ -21,6 +21,7 @@ var (
 	ErrClosing  = errors.New("StackPilot is shutting down")
 	ErrDisabled = errors.New("Enable this service before starting it")
 	ErrExternal = errors.New("This service is managed externally")
+	ErrRemote   = errors.New("Remote services are managed outside StackPilot")
 	ErrTrust    = errors.New("Review the saved command and working directory before starting")
 	ErrCleanup  = errors.New("Could not confirm process group cleanup. Check runtime details")
 )
@@ -123,9 +124,9 @@ func (m *Manager) Parallelism() int { return cap(m.starts) }
 
 func (m *Manager) Status(c Config, details bool) Status {
 	s := Status{Instance: m.Logs.Hub.Instance, ID: c.ID, State: "stopped", Ownership: "unknown"}
-	if c.Mode == "external" {
+	if c.Mode == "external" || c.Mode == "remote" {
 		s.State = "unknown"
-		s.Ownership = "external"
+		s.Ownership = c.Mode
 		return s
 	}
 	m.mu.Lock()

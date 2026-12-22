@@ -13,6 +13,7 @@ import {
   TriangleAlert,
   Network,
   Container,
+  Globe,
 } from "lucide-react";
 import type { Workspace } from "../../types/workspace";
 import { ApiError } from "../../services/api";
@@ -30,6 +31,7 @@ import {
   type Config,
   type Service,
 } from "./model";
+import { modes } from "../remote/api";
 import { Modal, Options, OrderedValues } from "./common";
 import { DirectoryBrowser } from "./DirectoryBrowser";
 
@@ -46,6 +48,7 @@ type Props = {
   close: () => void;
   save: (config: Config) => Promise<void>;
   containers?: () => void;
+  remote?: () => void;
 };
 
 export default function Wizard({
@@ -55,6 +58,7 @@ export default function Wizard({
   close,
   save,
   containers,
+  remote,
 }: Props) {
   const [links, setLinks] = useState<Edge[]>([]);
   const [step, setStep] = useState(0);
@@ -283,21 +287,36 @@ export default function Wizard({
           <>
             <div className="sp-field">Execution mode</div>
             <div className="mode-cards">
-              {(["local", "external"] as const).map((mode) => (
+              {(item
+                ? (["local", "external", "remote"] as const)
+                : (["local", "external"] as const)
+              ).map((mode) => (
                 <button
                   key={mode}
                   aria-pressed={mode === data.execution_mode}
                   onClick={() => patch({ execution_mode: mode })}
                 >
-                  {mode === "local" ? <Terminal /> : <Network />}
+                  {mode === "local" ? (
+                    <Terminal />
+                  ) : mode === "remote" ? (
+                    <Globe />
+                  ) : (
+                    <Network />
+                  )}
                   <span>
                     <strong>
-                      {mode === "local" ? "Local Project" : "External Service"}
+                      {mode === "local"
+                        ? "Local Project"
+                        : mode === "remote"
+                          ? "Remote Service"
+                          : "External Service"}
                     </strong>
                     <small>
                       {mode === "local"
                         ? "Configure a local start command."
-                        : "Managed by an IDE or terminal."}
+                        : mode === "remote"
+                          ? "Use the endpoint of a remote environment."
+                          : "Managed by an IDE or terminal."}
                     </small>
                   </span>
                 </button>
@@ -308,6 +327,15 @@ export default function Wizard({
                   <span>
                     <strong>Docker Container</strong>
                     <small>Register existing local containers.</small>
+                  </span>
+                </button>
+              )}
+              {!item && (
+                <button aria-pressed={false} onClick={remote}>
+                  <Globe />
+                  <span>
+                    <strong>Remote Service</strong>
+                    <small>Use an already deployed service.</small>
                   </span>
                 </button>
               )}
@@ -615,7 +643,7 @@ export default function Wizard({
                     .join(", ") ||
                     (item ? "Manage in Service Details" : "None"),
                 ],
-                ["Execution mode", local ? "Local" : "External"],
+                ["Execution mode", modes[data.execution_mode]],
                 ["Working directory", data.working_directory || "None"],
                 ["Start command", command(config) || "Managed externally"],
                 [

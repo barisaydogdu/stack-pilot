@@ -354,6 +354,7 @@ describe("Profile selector", () => {
                 restart: [],
                 keep: [],
                 external: [],
+                remote: [],
                 conflicts: [],
               },
             }
@@ -365,7 +366,7 @@ describe("Profile selector", () => {
     expect(await screen.findByText("Applied: Full Stack")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Start profile" }));
     expect(
-      within(await screen.findByLabelText("Stop")).getByText("Storefront"),
+      within(await screen.findByLabelText("Will stop")).getByText("Storefront"),
     ).toBeVisible();
     expect(screen.getByText("•••••••• → ••••••••")).toBeInTheDocument();
     expect(calls.some((c) => c.path === "profiles/b/apply")).toBe(false);

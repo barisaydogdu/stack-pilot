@@ -25,6 +25,7 @@ const EnvironmentPage = lazy(
   () => import("../features/environment/EnvironmentPage"),
 );
 const ProfilesPage = lazy(() => import("../features/profiles/ProfilesPage"));
+const RemotePage = lazy(() => import("../features/remote/RemotePage"));
 const WorkspaceDialog = lazy(() => import("../features/workspaces/dialog"));
 
 export function App() {
@@ -68,6 +69,10 @@ export function App() {
                 <Route
                   path="/workspaces/:id/profiles"
                   element={<ProfilesPage key={id} id={id} />}
+                />
+                <Route
+                  path="/workspaces/:id/remote-environments"
+                  element={<RemotePage key={id} id={id} />}
                 />
                 <Route path="/logs" element={<LogsPage workspace="" />} />
                 <Route path="/settings" element={<Settings prefs={prefs} />} />

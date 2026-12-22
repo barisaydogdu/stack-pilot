@@ -380,9 +380,9 @@ func main(){
     .poll(() => response(goPort), { timeout: 70000 })
     .toBeGreaterThan(1);
   const child = await response(goPort);
-  const leader = Number(await row.locator("td").nth(-3).innerText());
+  const leader = Number(await row.locator("td").nth(-2).innerText());
   expect(leader).toBeGreaterThan(1);
-  await expect(row.locator("td").nth(-2)).toHaveText(/[1-9]\d*s/);
+  await expect(row.locator("td").nth(-5)).toHaveText(/[1-9]\d*s/);
   await page.reload();
   await expect(row).toContainText(String(leader));
   await button("api").click();

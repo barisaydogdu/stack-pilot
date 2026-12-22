@@ -83,7 +83,7 @@ func shutdownPlan(s Snapshot, p Plan, v view, order []string, roots map[string]b
 	warn(&p, s, v, roots)
 	for _, id := range slices.Backward(order) {
 		n := s.Nodes[id]
-		if !stop[id] || !lifecycle(n) || !v.runtime[id].Active() && !roots[id] {
+		if !stop[id] || !controllable(n, v.runtime[id]) || !v.runtime[id].Active() && !roots[id] {
 			p.Excluded = append(p.Excluded, id)
 			continue
 		}

@@ -19,14 +19,11 @@ import {
   type Participation,
   type Profile,
 } from "./api";
+import { modes, useRemote } from "../remote/api";
+import { supported } from "../remote/ModeDialog";
 import "../environment/environment.css";
 
 const palette = ["#818CF8", "#F174B5", "#F5AC54", "#4DCE96", "#40C6D9"];
-const modes: Record<string, string> = {
-  local: "Local",
-  docker: "Docker",
-  external: "External",
-};
 
 function Details({
   item: s,
@@ -146,6 +143,7 @@ export function Editor({
     icon: profile?.icon ?? "layers",
     color: profile?.color ?? palette[0],
     is_default: profile?.is_default ?? false,
+    remote_environment_id: profile?.remote_environment_id ?? "",
     variables: profile?.variables ?? [],
   });
   const [overrides, setOverrides] = useState<Record<string, Override>>(() =>
@@ -162,7 +160,25 @@ export function Editor({
     queryFn: () =>
       request<{ dependencies: Edge[] }>("workspaces/" + workspace + "/graph"),
   });
+  const { data: remotes } = useRemote(workspace);
+  const environments = remotes?.environments ?? [];
+  const environment = environments.find(
+    (e) => e.id === form.remote_environment_id,
+  );
   const get = (id: string) => overrides[id] ?? inherited(id);
+  // Explains why a remote service cannot be used in this profile yet.
+  const gap = (s: Service) => {
+    if ((get(s.id).execution_mode || s.execution_mode) !== "remote") return "";
+    if (!environment) return "Select a remote environment";
+    const own = environment.endpoints.filter(
+      (e) => e.service_id === s.id && e.enabled,
+    );
+    return !own.length
+      ? "No endpoint in " + environment.name
+      : own.some((e) => !e.approved)
+        ? "Endpoint needs review"
+        : "";
+  };
   const patch = (id: string, p: Partial<Override>) =>
     setOverrides((all) => ({
       ...all,
@@ -184,6 +200,22 @@ export function Editor({
           .map((s) => [
             s.id,
             { ...(all[s.id] ?? inherited(s.id)), participation: value },
+          ]),
+      ),
+    }));
+  // Applies one mode to every listed service that supports it.
+  const switchAll = (mode: string) =>
+    setOverrides((all) => ({
+      ...all,
+      ...Object.fromEntries(
+        visible
+          .filter((s) => !mode || supported(s, true).includes(mode))
+          .map((s) => [
+            s.id,
+            {
+              ...(all[s.id] ?? inherited(s.id)),
+              execution_mode: mode === s.execution_mode ? "" : mode,
+            },
           ]),
       ),
     }));
@@ -209,7 +241,9 @@ export function Editor({
   }
   const fields = error?.fields ?? {};
   const other = Object.entries(fields)
-    .filter(([k]) => !["name", "description"].includes(k))
+    .filter(
+      ([k]) => !["name", "description", "remote_environment_id"].includes(k),
+    )
     .map(([, v]) => v);
   return (
     <Modal
@@ -276,6 +310,23 @@ export function Editor({
             Default profile
           </label>
         </div>
+        <label>
+          Remote environment
+          <select
+            value={form.remote_environment_id}
+            onChange={(e) =>
+              setForm({ ...form, remote_environment_id: e.target.value })
+            }
+          >
+            <option value="">None</option>
+            {environments.map((e) => (
+              <option key={e.id} value={e.id}>
+                {e.name}
+              </option>
+            ))}
+          </select>
+          <Problem text={fields.remote_environment_id} />
+        </label>
         <details>
           <summary>
             Profile environment · {form.variables.length} variables
@@ -325,6 +376,18 @@ export function Editor({
           >
             Clear roots
           </Button>
+          <select
+            aria-label="Set mode of listed services"
+            value=""
+            onChange={(e) =>
+              switchAll(e.target.value === "saved" ? "" : e.target.value)
+            }
+          >
+            <option value="">Set listed to…</option>
+            <option value="local">Local</option>
+            <option value="remote">Remote</option>
+            <option value="saved">Saved mode</option>
+          </select>
         </div>
         <div className="service-table profile-services">
           <table aria-label="Profile services">
@@ -393,11 +456,7 @@ export function Editor({
                           .filter(
                             ([k]) =>
                               k !== s.execution_mode &&
-                              (k === "external" ||
-                                (k === "local" &&
-                                  !s.docker &&
-                                  s.executable &&
-                                  s.working_directory)),
+                              supported(s, true).includes(k),
                           )
                           .map(([k, label]) => (
                             <option key={k} value={k}>
@@ -405,6 +464,9 @@ export function Editor({
                             </option>
                           ))}
                       </select>
+                      {gap(s) && (
+                        <small className="block flow-checking">{gap(s)}</small>
+                      )}
                     </td>
                     <td>{count || "None"}</td>
                     <td

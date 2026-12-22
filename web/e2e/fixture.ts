@@ -4,8 +4,38 @@ import { once } from "node:events";
 import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createInterface } from "node:readline";
 
 export { expect, type Page } from "@playwright/test";
+
+// The real SDK talks to a fake Docker Engine on a private socket. These tests
+// never contact a Docker daemon on this machine.
+export function engine(root: string) {
+  const child = spawn("../bin/fakedocker", [join(root, "docker.sock")], {
+    stdio: ["pipe", "pipe", "inherit"],
+  });
+  const lines = createInterface({ input: child.stdout });
+  async function send(command: object) {
+    const reply = once(lines, "line", { signal: AbortSignal.timeout(5000) });
+    child.stdin.write(JSON.stringify(command) + "\n");
+    return JSON.parse((await reply)[0]);
+  }
+  return {
+    add: (number: number, container: object): Promise<string> =>
+      send({ op: "add", number, container }),
+    act: (id: string, value: string) => send({ op: "act", id, value }),
+    log: (id: string, value: string, text: string) =>
+      send({ op: "log", id, value, text }),
+    get: (id: string) => send({ op: "get", id }),
+    down: () => send({ op: "down" }),
+    up: () => send({ op: "up" }),
+    close: async () => {
+      const done = once(child, "exit");
+      child.stdin.end();
+      await done;
+    },
+  };
+}
 
 type Backend = { root: string; restart: () => Promise<void> };
 export const test = base.extend<{ backend: Backend }>({

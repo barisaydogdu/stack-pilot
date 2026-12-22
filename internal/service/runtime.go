@@ -100,7 +100,9 @@ func (m *Manager) trust(ctx context.Context, id string, reviewed time.Time) erro
 }
 
 func (m *Manager) act(ctx context.Context, s Service, action string) (string, error) {
-	if _, _, live := m.runtime.Launched(s.ID); s.Mode != "local" && s.Docker == nil && !(live && action == "stop") {
+	if _, _, live := m.runtime.Launched(s.ID); s.Mode == "remote" && !(live && action == "stop") {
+		return "", process.ErrRemote
+	} else if s.Mode != "local" && s.Docker == nil && !(live && action == "stop") {
 		return "", process.ErrExternal
 	}
 	if s.Excluded != "" && action != "stop" {
@@ -193,7 +195,7 @@ func (m *Manager) bulk(ctx context.Context, workspace, action string, ids []stri
 					if errors.As(err, &launch) || errors.As(err, &invalid) || errors.As(err, &container) || conflict(err) || errors.Is(err, process.ErrClosing) {
 						o.Message = err.Error()
 					}
-					if errors.Is(err, process.ErrDisabled) || errors.Is(err, process.ErrExternal) {
+					if errors.Is(err, process.ErrDisabled) || errors.Is(err, process.ErrExternal) || errors.Is(err, process.ErrRemote) {
 						o.Result = "skipped"
 					}
 				}
@@ -211,5 +213,5 @@ func (m *Manager) bulk(ctx context.Context, workspace, action string, ids []stri
 
 func conflict(err error) bool {
 	var used InUse
-	return errors.As(err, &used) || errors.Is(err, process.ErrActive) || errors.Is(err, process.ErrDisabled) || errors.Is(err, process.ErrExternal) || errors.Is(err, process.ErrTrust) || errors.Is(err, process.ErrCleanup)
+	return errors.As(err, &used) || errors.Is(err, process.ErrActive) || errors.Is(err, process.ErrDisabled) || errors.Is(err, process.ErrExternal) || errors.Is(err, process.ErrRemote) || errors.Is(err, process.ErrTrust) || errors.Is(err, process.ErrCleanup)
 }

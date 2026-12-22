@@ -26,15 +26,19 @@ const (
 	maxNodes    = 20000
 	maxServices = 200
 	maxProfiles = 50
+	// The service package enforces the same limits for interactive changes.
+	maxEnvironments = 20
+	maxRemote       = 1000
 )
 
 type Document struct {
-	Version     int                `yaml:"version"`
-	Workspace   *Workspace         `yaml:"workspace,omitempty"`
-	Environment map[string]Var     `yaml:"environment,omitempty"`
-	Secrets     map[string]Secret  `yaml:"secrets,omitempty"`
-	Services    map[string]Service `yaml:"services,omitempty"`
-	Profiles    map[string]Profile `yaml:"profiles,omitempty"`
+	Version     int                          `yaml:"version"`
+	Workspace   *Workspace                   `yaml:"workspace,omitempty"`
+	Environment map[string]Var               `yaml:"environment,omitempty"`
+	Secrets     map[string]Secret            `yaml:"secrets,omitempty"`
+	Services    map[string]Service           `yaml:"services,omitempty"`
+	Remote      map[string]RemoteEnvironment `yaml:"remote_environments,omitempty"`
+	Profiles    map[string]Profile           `yaml:"profiles,omitempty"`
 }
 
 type Workspace struct {
@@ -76,6 +80,7 @@ type Container struct {
 }
 
 type Endpoint struct {
+	Key       string         `yaml:"key,omitempty"` // omitted when it follows from the name
 	Name      string         `yaml:"name"`
 	Protocol  string         `yaml:"protocol"`
 	Host      string         `yaml:"host"`
@@ -84,6 +89,42 @@ type Endpoint struct {
 	Primary   bool           `yaml:"primary,omitempty"`
 	Container string         `yaml:"container_port,omitempty"`
 	Health    map[string]any `yaml:"health,omitempty"`
+}
+
+// RemoteEnvironment lists remote endpoints by service key.
+type RemoteEnvironment struct {
+	Name        string                   `yaml:"name,omitempty"`
+	Description string                   `yaml:"description,omitempty"`
+	Color       string                   `yaml:"color,omitempty"`
+	Default     bool                     `yaml:"default,omitempty"`
+	Services    map[string]RemoteService `yaml:"services,omitempty"`
+}
+
+type RemoteService struct {
+	Endpoints []RemoteEndpoint `yaml:"endpoints"`
+}
+
+// RemoteEndpoint has no field for approval. An import always needs a review.
+type RemoteEndpoint struct {
+	Key      string         `yaml:"key,omitempty"`
+	Name     string         `yaml:"name,omitempty"`
+	Protocol string         `yaml:"protocol"`
+	Host     string         `yaml:"host"`
+	Port     int            `yaml:"port,omitempty"`
+	Path     string         `yaml:"path,omitempty"`
+	TLS      bool           `yaml:"tls,omitempty"`
+	Primary  bool           `yaml:"primary,omitempty"`
+	Enabled  *bool          `yaml:"enabled,omitempty"`
+	Network  string         `yaml:"network,omitempty"`
+	Health   map[string]any `yaml:"health,omitempty"`
+	Auth     *Auth          `yaml:"auth,omitempty"`
+}
+
+// Auth names a secret. It never carries a value.
+type Auth struct {
+	Type   string `yaml:"type"`
+	Name   string `yaml:"name,omitempty"`
+	Secret string `yaml:"secret"`
 }
 
 type Dependency struct {
@@ -103,6 +144,7 @@ type Profile struct {
 	Icon        string              `yaml:"icon,omitempty"`
 	Color       string              `yaml:"color,omitempty"`
 	Default     bool                `yaml:"default,omitempty"`
+	Remote      string              `yaml:"remote_environment,omitempty"`
 	Roots       []string            `yaml:"roots,omitempty"`
 	Available   []string            `yaml:"available,omitempty"`
 	Excluded    []string            `yaml:"excluded,omitempty"`
@@ -313,9 +355,9 @@ func plain(v any) map[string]any {
 }
 
 // checkDocument omits defaults so that readiness definitions stay readable.
-func checkDocument(c health.Config) map[string]any {
+func checkDocument(c, base health.Config) map[string]any {
 	result := plain(c)
-	defaults := plain(health.Defaults())
+	defaults := plain(base)
 	for k, v := range result {
 		if k != "type" && defaults[k] == v {
 			delete(result, k)
@@ -328,8 +370,7 @@ func checkDocument(c health.Config) map[string]any {
 	return result
 }
 
-func parseCheck(m map[string]any) (health.Config, error) {
-	c := health.Defaults()
+func parseCheck(m map[string]any, c health.Config) (health.Config, error) {
 	raw, err := json.Marshal(m)
 	if err != nil {
 		return c, errors.New("Use plain values in health settings")

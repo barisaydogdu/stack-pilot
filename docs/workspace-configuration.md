@@ -58,6 +58,32 @@ profiles:
 
 Services and profiles use stable text keys, not database IDs. Directories inside the workspace root become relative. Others are left out and reported. A variable is a scalar or a mapping with `value`, `literal`, `description`, `required` and `enabled`. Use `literal: true` to keep `${…}` as text.
 
+## Remote environments
+
+`remote_environments` lists endpoints by environment and service key. A profile refers to one with `remote_environment`, and a service uses it with `mode: remote`. See the [complete example](hybrid-development.md#example).
+
+```yaml
+remote_environments:
+  staging:
+    name: Staging
+    services:
+      order-api:
+        endpoints:
+          - name: HTTP
+            protocol: https
+            host: orders.staging.example.com
+            primary: true
+            network: public
+            health:
+              type: http
+              path: /health
+            auth:
+              type: bearer
+              secret: ORDER_CHECK_TOKEN
+```
+
+Exports contain remote host names. Select **Replace remote host names with placeholders** or call the export with `?remote=placeholder` if they are confidential. Ports and paths stay. Approval and CA certificates are never exported. Every imported endpoint is inactive until you review and approve it.
+
 ## What is left out
 
 Secret values, runtime overrides, process and container state, command approval, Docker permissions, engine and container IDs, health check credentials and the local token are never exported. A document contains only the names of secrets. Plain values are exported as they are, so review the text before sharing it. A value that looks like a credential is replaced by a secret placeholder with a warning.
@@ -80,7 +106,7 @@ Export a profile from its menu and import it into a workspace whose services hav
 
 | Method and path below /api/v1 | Purpose |
 | --- | --- |
-| GET /workspaces/{id}/export | Document and warnings |
+| GET /workspaces/{id}/export | Document and warnings. `?remote=placeholder` hides remote host names |
 | POST /workspaces/import/preview | Report without saving |
 | POST /workspaces/import | Create a workspace. Invalid input returns 422 `import_invalid` with the same report |
 | GET /profiles/{id}/export | One profile |

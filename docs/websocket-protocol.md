@@ -84,3 +84,13 @@ Events carry identities and key names. They never carry a variable value.
 | profile.applied, profile.application.failed | profile_id and operation_id |
 
 Transitions also emit the orchestration events above.
+
+## Phase 8 events
+
+| Event | Data |
+| --- | --- |
+| remote.environment.updated | An environment was created, edited or removed. Refresh environments and connections |
+| remote.endpoint.updated | service_id in the envelope. Refresh environments, connections and restart state |
+| health.changed | Also sent when the availability of a remote endpoint changes |
+
+Events carry no credential and no response content.

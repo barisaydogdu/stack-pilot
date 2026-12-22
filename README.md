@@ -91,6 +91,12 @@ Open **Environment** in a workspace to set shared variables, service overrides a
 
 Open **Profiles** to describe ways of working, such as Full Stack or Backend Development. Choose the root services, and dependencies follow. Selecting a profile changes nothing. **Preview** shows what would start, stop, restart or stay before you apply it. See [development profiles](docs/development-profiles.md).
 
+## Mix local and remote services
+
+Open **Remote Environments** to describe deployed copies of your services, such as Development and Staging. Review and approve each destination. Then set services to **Remote** in a profile. Consumers receive the matching address through variables such as `INVENTORY_API_URL=${services.inventory-api.url}`, and only affected ones restart. StackPilot checks remote services but never controls them. Start with [hybrid development](docs/hybrid-development.md), then see [remote environments](docs/remote-environments.md) and [endpoint resolution](docs/service-endpoint-resolution.md).
+
+## Share a configuration
+
 Export a workspace as `stackpilot.yaml` to share it. Exports contain no secret values. Imports create a new workspace, run nothing and need the usual command review. See [workspace configuration](docs/workspace-configuration.md).
 
 | Setting | Default | Valid values |
@@ -107,6 +113,7 @@ History survives reloads and service restarts in memory until eviction, metadata
 
 - `internal/process` owns Linux process groups. `internal/logstream` frames, sanitizes and retains output. `internal/events` orders publications and manages subscriber queues.
 - `internal/environment`, `internal/secrets`, `internal/profile` and `internal/portable` resolve launch environments, keep secret values, store profiles and convert YAML.
+- `internal/endpoint` formats service addresses and classifies network destinations. `internal/service` stores remote environments and resolves effective endpoints.
 - `internal/docker` owns the optional Docker connection, container state, events and log readers.
 - `cmd/stackpilot` handles signals and starts `internal/app`.
 - `internal/config`, `internal/database` and `migrations` manage local storage.

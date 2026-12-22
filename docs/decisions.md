@@ -73,3 +73,17 @@
 - Preserve manually started services and container policies during a transition. Do not roll back. Finished branches stay useful, and a retry handles the rest.
 - Use `go.yaml.in/yaml/v3`, the maintained continuation of the YAML module. Reject aliases and unknown fields, and walk the node tree with limits before decoding.
 - Preview an import by running it in a transaction and rolling back, so preview and import cannot disagree. Always create a new workspace instead of merging.
+
+## Phase 8
+
+- Add Remote as a separate mode instead of reusing External. External means a process on this computer with a fixed address. Remote depends on an environment, an approval and stricter network rules.
+- Change addresses only in the overlay. Separate rules in the resolver, planner and interface could disagree about the effective endpoint.
+- Store mappings as ordinary variables. A second mapping table would need its own precedence.
+- Give services and endpoints stable keys. Names can change and IDs are not portable.
+- Require the profile to name its remote environment. Inheriting a default could move a profile to another environment after an unrelated edit.
+- Approve destinations per endpoint and withdraw the approval when the destination changes. Check the resolved address at connection time, because a check of the name alone can be bypassed through DNS.
+- Offer no switch to disable certificate verification. A private CA can be added per environment.
+- Fail when an endpoint is missing. A silent fallback could send traffic to the wrong system.
+- Stop following startup links at a remote service. Its dependencies belong to its own environment.
+- Restart consumers before the replaced local process stops, so they do not lose their dependency during a switch.
+- Monitor remote endpoints only while something local uses them. Constant checks would burden shared systems without benefit.

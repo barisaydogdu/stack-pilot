@@ -141,7 +141,7 @@ func users(c Configuration, r secrets.Reference) []string {
 			keys = append(keys, v.Key)
 		}
 	}
-	return keys
+	return append(keys, c.usesSecret(r.ID)...)
 }
 
 type secretInput struct {
@@ -382,8 +382,12 @@ type effective struct {
 	*environment.Resolution
 }
 
+// ModeNote explains why StackPilot cannot change an environment.
+func ModeNote(mode string) string { return modeNotes[mode] }
+
 var modeNotes = map[string]string{
 	"docker":   "StackPilot does not change the environment of an existing container. These settings configure connections and health checks only.",
+	"remote":   "Remote applications are managed outside StackPilot. These settings do not reach them.",
 	"external": "This application is started outside StackPilot. Configure its environment in your IDE or terminal.",
 }
 
@@ -589,7 +593,8 @@ func (m *Manager) importVariables(ctx context.Context, workspace string, in impo
 // Profile management. Runtime behavior belongs to the orchestrator.
 
 func (c Configuration) known(items []Service) profile.Context {
-	k := profile.Context{Services: map[string]profile.Known{}, Secrets: c.secretIDs(), Host: hostValid}
+	k := profileRemote(c)
+	k.Services, k.Secrets, k.Host = map[string]profile.Known{}, c.secretIDs(), hostValid
 	for _, s := range items {
 		eps := map[string]bool{}
 		for _, ep := range s.Endpoints {

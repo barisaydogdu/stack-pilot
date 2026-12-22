@@ -1,4 +1,5 @@
 import { request } from "../../services/api";
+import { states } from "../remote/api";
 import { controllable, type Service } from "./model";
 import type { Container } from "./docker";
 import { useConnection } from "../realtime/client";
@@ -95,6 +96,10 @@ export const active = (r?: Runtime) =>
   ["running", "paused", "restarting"].includes(r?.container?.state ?? "");
 export function label(s: Service, r?: Runtime) {
   if (s.execution_mode === "external") return "External";
+  if (s.execution_mode === "remote")
+    return s.availability === "missing"
+      ? "Not configured"
+      : states[s.availability ?? "unknown"];
   if (r?.state === "unavailable") return "Docker unavailable";
   return r ? r.state.charAt(0).toUpperCase() + r.state.slice(1) : "Unavailable";
 }

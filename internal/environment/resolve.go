@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"stackpilot/internal/endpoint"
 )
 
 // Value is one candidate for a key.
@@ -31,6 +33,8 @@ type Layer struct {
 type Vault interface {
 	Secret(id string) (string, error)
 	Named(name string) (id string, ok bool)
+	// Service resolves the current address behind a service reference.
+	Service(ref endpoint.Reference) (string, *Problem)
 }
 
 // Problem describes unusable configuration without quoting any value.
@@ -206,8 +210,8 @@ func matching(s string) int {
 	return -1
 }
 
-// expand supports ${NAME}, ${NAME:-default}, ${NAME-default} and
-// ${secret.NAME}. $${ keeps a literal ${ and every other $ stays unchanged.
+// expand supports ${NAME}, ${NAME:-default}, ${NAME-default}, ${secret.NAME}
+// and ${services.KEY.FIELD}. $${ keeps a literal ${ and every other $ stays unchanged.
 func (r *resolver) expand(c candidate, s string, depth int) outcome {
 	if depth > maxDepth {
 		return fail("expansion_limit", fmt.Sprintf("Default expressions nest deeper than %d levels", maxDepth))
@@ -263,6 +267,17 @@ func (r *resolver) reference(c candidate, body string, depth int) outcome {
 			}
 		}
 		return fail("secret_missing", "Secret "+ref+" is not configured")
+	}
+	if strings.HasPrefix(body, "services.") {
+		ref, ok := endpoint.Parse(body)
+		if !ok {
+			return fail("invalid_expression", "Use ${services.KEY.FIELD} or ${services.KEY.endpoints.KEY.FIELD}")
+		}
+		if r.vault == nil {
+			return fail("endpoint_unresolved", "Service endpoints are unavailable")
+		}
+		text, problem := r.vault.Service(ref)
+		return outcome{text: text, problem: problem}
 	}
 	key := body
 	fallback, optional, orEmpty := "", false, false
@@ -353,6 +368,9 @@ func Resolve(layers []Layer, vault Vault) *Resolution {
 			result.prints[key] = fingerprint(key, out.text)
 			if out.level == secret {
 				result.redact = append(result.redact, out.text)
+				if ClientExposed(key) {
+					result.Problems = append(result.Problems, Problem{Code: "client_exposed_secret", Key: key, Source: c.source, Message: key + " can be read by every browser user, but its value looks confidential", Action: "Keep credentials out of client-side variables"})
+				}
 			}
 			if !e.Sensitive {
 				e.Value = &out.text
@@ -384,6 +402,25 @@ func Resolve(layers []Layer, vault Vault) *Resolution {
 	return result
 }
 
+// ServiceReferences lists the service references of an expression, including
+// those inside defaults.
+func ServiceReferences(value string) []endpoint.Reference {
+	var list []endpoint.Reference
+	for rest := value; ; {
+		i := strings.Index(rest, "${")
+		if i < 0 {
+			return list
+		}
+		escaped := i > 0 && rest[i-1] == '$'
+		rest = rest[i+2:]
+		if end := strings.IndexByte(rest, '}'); end >= 0 && !escaped {
+			if ref, ok := endpoint.Parse(rest[:end]); ok {
+				list = append(list, ref)
+			}
+		}
+	}
+}
+
 func expected(code, source string) string {
 	if strings.HasPrefix(code, "secret") {
 		return "secret"
@@ -399,6 +436,14 @@ func action(p Problem) string {
 		return "Define " + p.Path[len(p.Path)-1] + " or add a default such as ${NAME:-value}"
 	case "circular_reference":
 		return "Replace one reference in the cycle with a value"
+	case "unknown_service", "unknown_endpoint", "ambiguous_endpoint", "unsupported_field":
+		return "Edit the connection mapping of " + p.Key
+	case "missing_remote_environment":
+		return "Select a remote environment in the profile or set a default one"
+	case "missing_remote_endpoint", "endpoint_not_approved":
+		return "Open Remote environments and complete the endpoint"
+	case "unpublished_port":
+		return "Publish the port of the existing container or choose another endpoint"
 	case "secret_unavailable", "secret_missing":
 		return "Set the secret value in the workspace Environment page"
 	}
