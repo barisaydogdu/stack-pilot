@@ -135,3 +135,20 @@ npm --prefix web run e2e -- hybrid.spec.ts
 - Playwright runs a complete switch with real traffic. Local Node processes call the addresses from their environment. Separate HTTP servers on random loopback ports play Staging and Development and count requests. The test applies both profiles, reads the responses through Storefront and Order API, interrupts and restores a remote fixture, then stops the workspace and confirms that remote and external fixtures still answer.
 
 No test contacts a system outside this computer. Remote fixtures need **This computer** as network access for that reason. When a browser test changes pages, wait for the new page before using the profile bar, because both pages have one.
+
+## Phase 9 verification
+
+```sh
+go test ./internal/monitoring ./internal/ports ./internal/git ./internal/events
+go test ./internal/server -run 'Monitoring|Port|Git'
+go test ./internal/monitoring -bench . -run '^$'
+npm --prefix web test
+npm --prefix web run e2e -- monitoring.spec.ts
+```
+
+- Resource tests use recorded `/proc` files for CPU, children, reused PIDs, counters that move backwards, host values, history and thresholds.
+- Port tests open real sockets on random ports and compare them with the assessment. Pure tests cover address overlap and each status.
+- Git tests create temporary repositories. They cover renames, unusual names, stashes, worktrees, conflicts, a damaged index, protected files, hostile configuration and a `.git` file that points outside the permitted roots. A checksum of `.git` proves that inspection changes nothing.
+- Playwright starts real processes, resolves a controlled port conflict, reads diffs and checks three window sizes. Set `STACKPILOT_SCREENSHOTS` to save dark and light images.
+
+Tests never commit to this repository. Fixtures that need Git use their own identity and ignore the user configuration.

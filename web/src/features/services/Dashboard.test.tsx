@@ -446,7 +446,11 @@ describe("Readiness and dependencies", () => {
           ? graph
           : path.endsWith("/health")
             ? { socket: { state: health } }
-            : [],
+            : path.endsWith("/metrics")
+              ? { services: [] }
+              : path.endsWith("/git")
+                ? { repositories: [] }
+                : [],
       );
     });
     return setup();

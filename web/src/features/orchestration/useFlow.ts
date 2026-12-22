@@ -1,3 +1,4 @@
+import type { Conflict } from "../ports/api";
 import { createContext, useContext, useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { request } from "../../services/api";
@@ -67,6 +68,7 @@ type Step = {
   state: string;
   message?: string;
   problem?: string;
+  port_conflicts?: Conflict[];
   optional: boolean;
   shared: boolean;
   root: boolean;
@@ -293,7 +295,7 @@ export function useWorkspaceFlow(
         fast &&
         action === "start" &&
         !p.warnings?.length &&
-        !p.steps.some((t) => t.review || t.problem)
+        !p.steps.some((t) => t.review || t.problem || t.port_conflicts?.length)
       )
         await submit(p);
       else setPlan(p);

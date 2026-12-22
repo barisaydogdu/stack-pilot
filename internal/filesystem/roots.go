@@ -49,6 +49,9 @@ func New(home string, extra ...string) (Roots, error) {
 	return roots, nil
 }
 
+// Home is the first permitted root.
+func (roots Roots) Home() string { return roots.paths[0] }
+
 func sensitive(p string) bool {
 	for _, d := range []string{"/proc", "/sys", "/dev", "/etc", "/boot", "/run"} {
 		if p == d || strings.HasPrefix(p, d+"/") {

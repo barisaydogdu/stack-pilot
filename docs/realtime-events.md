@@ -32,3 +32,7 @@ Shutdown cancels operations and monitors before final process cleanup and socket
 ## Phase 7 configuration
 
 Environment and profile edits publish after commit. The dashboard invalidates only the matching queries of that workspace. A status change also refreshes its environment view, because a new execution changes which values await a restart. Values are never published. Clients read the masked result over authenticated HTTP.
+
+## Phase 9 samples
+
+Resource samples are published once per interval and update the query caches of the browser directly. The hub keeps at most one undelivered sample per kind and workspace, so a slow client receives the newest value instead of a backlog. Port and Git events only invalidate queries. Every monitoring view also rereads over HTTP at a slow interval, which covers missed events and disconnected tabs. Chart history is always read over HTTP, because the backend owns it.

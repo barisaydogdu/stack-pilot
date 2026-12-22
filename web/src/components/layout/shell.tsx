@@ -7,6 +7,9 @@ import {
   useSearchParams,
 } from "react-router-dom";
 import {
+  Activity,
+  GitBranch,
+  Network,
   PanelLeft,
   ScrollText,
   Plus,
@@ -17,6 +20,7 @@ import {
   LayoutGrid,
   Pin,
   History,
+  type LucideIcon,
 } from "lucide-react";
 import type { Preferences } from "../../hooks/preferences";
 import type { Workspace } from "../../types/workspace";
@@ -84,6 +88,18 @@ export function AppSidebar({ prefs }: { prefs: Preferences }) {
           <ScrollText />
           <span>Global Logs</span>
         </NavLink>
+        <NavLink to="/monitoring" title="Monitoring" aria-label="Monitoring">
+          <Activity />
+          <span>Monitoring</span>
+        </NavLink>
+        <NavLink to="/ports" title="Ports" aria-label="Ports">
+          <Network />
+          <span>Ports</span>
+        </NavLink>
+        <NavLink to="/git" title="Git" aria-label="Git">
+          <GitBranch />
+          <span>Git</span>
+        </NavLink>
         {section("Pinned", pinned)}
         {section("Recent", recent)}
       </nav>
@@ -115,19 +131,22 @@ export function AppSidebar({ prefs }: { prefs: Preferences }) {
   );
 }
 
+const pages: Record<string, { name: string; icon: LucideIcon }> = {
+  "/logs": { name: "Global Logs", icon: ScrollText },
+  "/monitoring": { name: "Monitoring", icon: Activity },
+  "/ports": { name: "Ports", icon: Network },
+  "/git": { name: "Git", icon: GitBranch },
+  "/settings": { name: "Settings", icon: Settings },
+};
 function Breadcrumbs({ name }: { name?: string }) {
   const { pathname } = useLocation();
+  const page = pages[pathname];
   return (
     <nav className="crumbs" aria-label="Breadcrumb">
-      {pathname === "/logs" ? (
+      {page ? (
         <>
-          <ScrollText />
-          Global Logs
-        </>
-      ) : pathname === "/settings" ? (
-        <>
-          <Settings />
-          Settings
+          <page.icon />
+          {page.name}
         </>
       ) : (
         <>

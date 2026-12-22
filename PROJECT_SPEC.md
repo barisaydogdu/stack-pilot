@@ -46,10 +46,13 @@ Resolve one [environment](docs/environment-management.md) per native launch from
 
 A fourth execution mode, Remote, uses a service that runs elsewhere. [Remote environments](docs/remote-environments.md) hold several approved endpoints per service. Variables refer to services through [endpoint references](docs/service-endpoint-resolution.md) that follow the effective mode. [Profiles](docs/hybrid-development.md) select an environment and mix modes. Plans check required remote services, leave out local dependencies behind them and restart only consumers whose values changed. StackPilot sends no lifecycle command to a remote service, contacts only approved destinations and never falls back to another address.
 
-## Planned product, phases 9–12
+## Implemented in Phase 9
 
-- Phase 9 visualizes the dependency model interactively.
-- Phase 10 adds resource, network port and Git monitoring.
+Measure host, native process group and container [resources](docs/resource-monitoring.md) with bounded in-memory history and configurable warnings. Attribute child processes to the service that started them and never adopt External or Remote ones. Compare [local ports](docs/port-monitoring.md) with configured endpoints, warn before a start and suggest free ports for review. Show the state, history and diffs of [Git repositories](docs/git-monitoring.md) without changing them or contacting a remote. Monitoring never stops a service, edits source files or needs elevated permissions.
+
+## Planned product, phases 10–12
+
+- Phase 10 visualizes the dependency model interactively in an architecture graph.
 - Phase 11 adds a workspace scanner, explicit lifecycle commands and startup reports.
 - Phase 12 provides a CLI with the same validation and lifecycle rules, a distributable executable with embedded assets, Linux packages, CI and release documentation. No demo data in normal user storage.
 

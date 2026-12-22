@@ -99,6 +99,9 @@ export function Detail() {
             Settings
           </button>
           <Link to={"/workspaces/" + id + "/logs"}>Logs</Link>
+          <Link to={"/workspaces/" + id + "/monitoring"}>Monitoring</Link>
+          <Link to={"/workspaces/" + id + "/ports"}>Ports</Link>
+          <Link to={"/workspaces/" + id + "/git"}>Git</Link>
         </div>
         {settings ? (
           <>

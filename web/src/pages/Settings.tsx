@@ -8,6 +8,7 @@ import {
 } from "../components/layout/controls";
 import { Button } from "../components/ui/button";
 import { availability, docker } from "../features/services/docker";
+import { MonitoringPreferences } from "../features/monitoring/MonitoringSettings";
 import { useHealth } from "../features/workspaces/queries";
 
 function DockerIntegration() {
@@ -119,6 +120,7 @@ export function Settings({ prefs }: { prefs: Preferences }) {
         </div>
       </div>
       <DockerIntegration />
+      <MonitoringPreferences />
       <h2>Application information</h2>
       <div className="panel">
         <div>

@@ -3,6 +3,7 @@ import {
   Navigate,
   Route,
   Routes,
+  useLocation,
   useMatch,
   useSearchParams,
 } from "react-router-dom";
@@ -25,6 +26,11 @@ const EnvironmentPage = lazy(
   () => import("../features/environment/EnvironmentPage"),
 );
 const ProfilesPage = lazy(() => import("../features/profiles/ProfilesPage"));
+const MonitoringPage = lazy(
+  () => import("../features/monitoring/MonitoringPage"),
+);
+const PortsPage = lazy(() => import("../features/ports/PortsPage"));
+const GitPage = lazy(() => import("../features/git/GitPage"));
 const RemotePage = lazy(() => import("../features/remote/RemotePage"));
 const WorkspaceDialog = lazy(() => import("../features/workspaces/dialog"));
 
@@ -35,7 +41,14 @@ export function App() {
   const id = useMatch("/workspaces/:id/*")?.params.id || "";
   const { data } = useWorkspace(id);
   const [params] = useSearchParams();
-  useRealtime(useMatch("/logs") ? params.get("workspace") || "*" : id);
+  const { pathname } = useLocation();
+  useRealtime(
+    pathname === "/logs"
+      ? params.get("workspace") || "*"
+      : ["/monitoring", "/ports", "/git"].includes(pathname)
+        ? "*"
+        : id,
+  );
   useEffect(() => {
     if (!message) return;
     const timer = setTimeout(() => notify(""), 3500);
@@ -73,6 +86,30 @@ export function App() {
                 <Route
                   path="/workspaces/:id/remote-environments"
                   element={<RemotePage key={id} id={id} />}
+                />
+                <Route
+                  path="/workspaces/:id/monitoring"
+                  element={<MonitoringPage key={id} workspace={id} />}
+                />
+                <Route
+                  path="/workspaces/:id/ports"
+                  element={<PortsPage key={id} workspace={id} />}
+                />
+                <Route
+                  path="/workspaces/:id/git"
+                  element={<GitPage key={id} workspace={id} />}
+                />
+                <Route
+                  path="/monitoring"
+                  element={<MonitoringPage key="all" workspace="" />}
+                />
+                <Route
+                  path="/ports"
+                  element={<PortsPage key="all" workspace="" />}
+                />
+                <Route
+                  path="/git"
+                  element={<GitPage key="all" workspace="" />}
                 />
                 <Route path="/logs" element={<LogsPage workspace="" />} />
                 <Route path="/settings" element={<Settings prefs={prefs} />} />

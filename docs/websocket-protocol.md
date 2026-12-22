@@ -94,3 +94,19 @@ Transitions also emit the orchestration events above.
 | health.changed | Also sent when the availability of a remote endpoint changes |
 
 Events carry no credential and no response content.
+
+## Phase 9 events
+
+Host-wide events have no workspace_id. A workspace subscription receives them only when it names their type.
+
+| Event | Data |
+| --- | --- |
+| monitoring.host.updated | Host values. Host-wide |
+| monitoring.workspace.updated | Totals, service usage and active warnings of one workspace |
+| monitoring.threshold.triggered | One warning with rule, level, value and threshold |
+| monitoring.threshold.resolved | id, rule, subject and reason |
+| ports.changed | Port summary. Host-wide. Refresh ports over HTTP |
+| port.conflict.detected, port.conflict.resolved | The conflict, or its id, port and service name |
+| git.status.changed, git.branch.changed, git.conflicts.changed | repository_id only. Refresh Git over HTTP |
+
+Samples replace an older undelivered sample of the same kind and are skipped when a queue is nearly full. They never cause resync.required. Samples are not built while nobody subscribes. Paths, commit messages and source code are never published.

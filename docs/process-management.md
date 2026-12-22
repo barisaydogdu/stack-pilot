@@ -85,3 +85,7 @@ Use Start Only to deliberately bypass startup gates. Use Restart with Dependency
 Each launch receives a new environment list resolved by the [environment manager](environment-management.md). It replaces plain inheritance of the backend environment. The list is sorted and has no duplicate keys. PWD is the service directory. All `STACKPILOT_` variables are withheld.
 
 Bare program names are looked up on the PATH of the resolved environment. Resolution finishes before a process is created, so a missing required variable never leaves a partial launch. The run keeps in-memory fingerprints of its values to explain **Restart required**.
+
+## Phase 9 measurement
+
+The manager records the kernel start time of each group leader at launch and offers a read-only list of live groups. [Monitoring](resource-monitoring.md) compares PID, session and start time before it attributes a process, so a reused PID is never measured as the service. Monitoring cannot signal processes.

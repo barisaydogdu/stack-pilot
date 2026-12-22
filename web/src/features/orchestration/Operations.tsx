@@ -12,6 +12,8 @@ import {
   type Service,
 } from "../services/model";
 import { active } from "../services/runtime";
+import { ConflictNote } from "../ports/Resolve";
+import "../monitoring/monitoring.css";
 import type { Run } from "../services/ServiceDetails";
 import { useFlow, type Item, type Operation, type Plan } from "./useFlow";
 const title: Record<string, string> = {
@@ -190,7 +192,7 @@ export function Preview({ run }: { run: Run }) {
                   <details
                     className="flow-card"
                     key={t.service_id}
-                    open={!!(t.review || t.problem)}
+                    open={!!(t.review || t.problem || t.port_conflicts?.length)}
                   >
                     <summary>
                       <strong>{t.name}</strong> · {t.execution_mode} ·{" "}
@@ -200,8 +202,20 @@ export function Preview({ run }: { run: Run }) {
                       {t.optional && " · Optional"}
                       {t.ready && " · Ready"}
                       {t.review && " · Review command"}
+                      {t.port_conflicts?.length && " · Port conflict"}
                     </summary>
                     {t.problem && <p className="red">{t.problem}</p>}
+                    {t.port_conflicts?.map((c) => (
+                      <ConflictNote
+                        key={c.id}
+                        item={c}
+                        refresh={() => f.preview(p.action, p.service_ids)}
+                        edit={() => {
+                          close();
+                          run("edit", f.view(t.service_id)!);
+                        }}
+                      />
+                    ))}
                     {t.gates?.map((e) => (
                       <p key={e.id}>
                         {e.source_service_id

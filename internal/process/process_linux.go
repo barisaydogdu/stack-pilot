@@ -18,6 +18,7 @@ import (
 	"stackpilot/internal/events"
 	"stackpilot/internal/filesystem"
 	"stackpilot/internal/logstream"
+	"stackpilot/internal/procfs"
 )
 
 // StackPilot is the nearest reaper for orphaned grandchildren. Never wait
@@ -94,7 +95,9 @@ func launch(roots filesystem.Roots, c Config, logs *logstream.Store, id events.I
 		}
 		return nil, err
 	}
-	return &run{cmd: cmd, stdout: out, stderr: errOut, stop: make(chan struct{}), done: make(chan struct{})}, nil
+	// The child is not reaped yet, so its PID cannot belong to anyone else.
+	leader, _ := procfs.Host.Stat(cmd.Process.Pid)
+	return &run{cmd: cmd, stdout: out, stderr: errOut, stop: make(chan struct{}), done: make(chan struct{}), start: leader.Start}, nil
 }
 
 func lookup(environ []string, key string) (string, bool) {
