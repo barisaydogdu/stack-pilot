@@ -47,6 +47,8 @@ func Register(r chi.Router, m *Manager, logger *slog.Logger) {
 			httpapi.Error(w, 503, "shutting_down", err.Error(), nil)
 		case errors.As(err, &fields):
 			httpapi.Error(w, 422, "service_validation_failed", fields.Error(), fields)
+		case errors.Is(err, ErrEnvironment), errors.Is(err, ErrEndpoint):
+			httpapi.Error(w, 404, "not_found", err.Error(), nil)
 		case errors.Is(err, ErrMissing):
 			httpapi.Error(w, 404, "service_not_found", err.Error(), nil)
 		case errors.Is(err, ErrWorkspace):

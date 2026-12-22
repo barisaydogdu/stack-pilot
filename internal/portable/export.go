@@ -9,7 +9,9 @@ import (
 	"slices"
 	"strings"
 
+	"stackpilot/internal/endpoint"
 	"stackpilot/internal/environment"
+	"stackpilot/internal/health"
 	"stackpilot/internal/orchestrator"
 	"stackpilot/internal/profile"
 	"stackpilot/internal/service"
@@ -29,20 +31,22 @@ type Export struct {
 
 var unsafe = regexp.MustCompile(`[^a-z0-9]+`)
 
-// keys derives portable service keys from unique names.
+// keys returns the stored reference keys, which survive a rename.
 func keys(items []service.Service) map[string]string {
 	result := map[string]string{}
-	used := map[string]bool{}
 	for _, s := range items {
-		base := slug(s.Name, "service")
-		key := base
-		for n := 2; used[key]; n++ {
-			key = fmt.Sprintf("%s-%d", base, n)
-		}
-		used[key] = true
-		result[s.ID] = key
+		result[s.ID] = s.Key
 	}
 	return result
+}
+
+func unused(base string, used map[string]bool) string {
+	key := base
+	for n := 2; used[key]; n++ {
+		key = fmt.Sprintf("%s-%d", base, n)
+	}
+	used[key] = true
+	return key
 }
 
 func slug(name, fallback string) string {
@@ -58,6 +62,7 @@ type exporter struct {
 	keys     map[string]string
 	secrets  map[string]Secret
 	names    map[string]string // secret ID to portable name
+	remote   map[string]string // remote environment ID to portable key
 	warnings []string
 }
 
@@ -85,7 +90,7 @@ func (e *exporter) variables(list []environment.Variable, where string) map[stri
 }
 
 func (e *exporter) profile(p profile.Profile, s orchestrator.Snapshot) Profile {
-	x := Profile{Name: p.Name, Description: p.Description, Icon: p.Icon, Color: p.Color, Default: p.Default, Environment: e.variables(p.Variables, "profile "+p.Name), Services: map[string]Override{}}
+	x := Profile{Name: p.Name, Description: p.Description, Icon: p.Icon, Color: p.Color, Default: p.Default, Remote: e.remote[p.Remote], Environment: e.variables(p.Variables, "profile "+p.Name), Services: map[string]Override{}}
 	for _, o := range p.Services {
 		key := e.keys[o.ID]
 		switch o.Participation {
@@ -145,7 +150,11 @@ func snapshot(ctx context.Context, tx *sql.Tx, id string) (orchestrator.Snapshot
 	for _, id := range s.IDs {
 		items = append(items, s.Nodes[id])
 	}
-	e := &exporter{config: c, keys: keys(items), secrets: map[string]Secret{}, names: map[string]string{}, warnings: []string{}}
+	e := &exporter{config: c, keys: keys(items), secrets: map[string]Secret{}, names: map[string]string{}, remote: map[string]string{}, warnings: []string{}}
+	used := map[string]bool{}
+	for _, env := range c.Environments {
+		e.remote[env.ID] = unused(slug(env.Name, "environment"), used)
+	}
 	for _, r := range c.Secrets {
 		e.names[r.ID] = r.Name
 		e.secrets[r.Name] = Secret{Description: r.Description}
@@ -153,9 +162,58 @@ func snapshot(ctx context.Context, tx *sql.Tx, id string) (orchestrator.Snapshot
 	return s, e, nil
 }
 
+// environments writes remote endpoints without approvals or certificates.
+func (e *exporter) environments(hidden bool) map[string]RemoteEnvironment {
+	result := map[string]RemoteEnvironment{}
+	exposed := false
+	for _, env := range e.config.Environments {
+		x := RemoteEnvironment{Name: env.Name, Description: env.Description, Color: env.Color, Default: env.Default, Services: map[string]RemoteService{}}
+		if env.CA != "" {
+			e.warn("The development CA of %s is not included. Add it again after import", env.Name)
+		}
+		for _, ep := range env.Endpoints {
+			y := RemoteEndpoint{Name: ep.Name, Protocol: ep.Protocol, Host: ep.Host, Port: ep.Port, Path: ep.Path, Primary: ep.Primary}
+			if ep.Key != endpoint.Key(ep.Name, "endpoint") {
+				y.Key = ep.Key
+			}
+			y.TLS = ep.TLS && !endpoint.Secure(ep.Protocol, false)
+			if !ep.Enabled {
+				y.Enabled = new(bool)
+			}
+			if ep.Network != endpoint.Public {
+				y.Network = ep.Network
+			}
+			key := e.keys[ep.Service]
+			if hidden {
+				y.Host = strings.ReplaceAll(key, ".", "-") + "." + e.remote[env.ID] + placeholder
+			} else {
+				exposed = true
+			}
+			if ep.Auth != "" {
+				y.Auth = &Auth{ep.Auth, ep.AuthName, e.names[ep.Secret]}
+			}
+			if check, ok := health.RemoteCheck(ep); ok {
+				y.Health = checkDocument(check.Config, health.RemoteDefaults())
+				delete(y.Health, "tls") // Follows from the endpoint.
+			}
+			s := x.Services[key]
+			s.Endpoints = append(s.Endpoints, y)
+			x.Services[key] = s
+		}
+		result[e.remote[env.ID]] = x
+	}
+	if exposed {
+		e.warn("Remote host names are included. Export placeholders instead if they are confidential")
+	}
+	return result
+}
+
+// placeholder marks hosts that an export left out. The domain never resolves.
+const placeholder = ".placeholder.invalid"
+
 // Export writes configuration only. Runtime state, approvals, container
 // permissions and secret values have no field in the schema.
-func (p *Porter) Export(ctx context.Context, id string) (Export, error) {
+func (p *Porter) Export(ctx context.Context, id string, hidden bool) (Export, error) {
 	w, err := p.Workspaces.Get(ctx, id)
 	if err != nil {
 		return Export{}, err
@@ -165,7 +223,7 @@ func (p *Porter) Export(ctx context.Context, id string) (Export, error) {
 		return Export{}, err
 	}
 	d := Document{Version: Version, Workspace: &Workspace{Name: w.Name, Description: w.Description, Icon: w.Icon, Color: w.Color, Inheritance: e.config.Inheritance},
-		Environment: e.variables(e.config.Scope("", ""), "the workspace"), Services: map[string]Service{}, Profiles: map[string]Profile{}}
+		Environment: e.variables(e.config.Scope("", ""), "the workspace"), Services: map[string]Service{}, Remote: e.environments(hidden), Profiles: map[string]Profile{}}
 	root := w.RootDirectory
 	if root != "" {
 		if resolved, err := filepath.EvalSymlinks(root); err == nil {
@@ -210,8 +268,11 @@ func (p *Porter) Export(ctx context.Context, id string) (Export, error) {
 		}
 		for _, ep := range n.Endpoints {
 			y := Endpoint{Name: ep.Name, Protocol: ep.Protocol, Host: ep.Host, Port: ep.Port, Path: ep.Path, Primary: ep.Primary, Container: ep.Container}
+			if ep.Key != endpoint.Key(ep.Name, "endpoint") {
+				y.Key = ep.Key
+			}
 			if c, ok := s.Checks[ep.ID]; ok {
-				y.Health = checkDocument(c.Config)
+				y.Health = checkDocument(c.Config, health.Defaults())
 			}
 			x.Endpoints = append(x.Endpoints, y)
 		}
@@ -229,13 +290,7 @@ func (p *Porter) Export(ctx context.Context, id string) (Export, error) {
 	}
 	used := map[string]bool{}
 	for _, item := range e.config.Profiles {
-		base := slug(item.Name, "profile")
-		key := base
-		for n := 2; used[key]; n++ {
-			key = fmt.Sprintf("%s-%d", base, n)
-		}
-		used[key] = true
-		d.Profiles[key] = e.profile(item, s)
+		d.Profiles[unused(slug(item.Name, "profile"), used)] = e.profile(item, s)
 	}
 	d.Secrets = e.secrets
 	if len(d.Secrets) > 0 {

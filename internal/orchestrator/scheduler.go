@@ -37,21 +37,29 @@ type scheduler struct {
 	invalid  bool
 	stopping map[string]bool // stop steps, whose own needs no longer count
 	before   map[string]string
+	verified map[string]bool     // remote services whose gates have passed
+	held     bool                // a remote failure protected running services
+	behind   map[string][]string // stop steps that a retiring local process still needs
+}
+
+func succeeded(state string) bool {
+	return slices.Contains([]string{"succeeded", "already_running", "satisfied", "unchecked", "preserved"}, state)
 }
 
 func (m *Engine) run(ctx context.Context, s Snapshot, op Operation) {
 	op.Steps = slices.Clone(op.Steps)
 	op.Warnings = slices.Clone(op.Warnings)
-	q := &scheduler{Engine: m, Snapshot: s, op: op, steps: map[string]*Step{}, gates: map[string]*gate{}, created: map[string]string{}, launched: map[string]bool{}, stopping: map[string]bool{}, before: map[string]string{}, results: make(chan completion, m.services.Parallelism())}
+	q := &scheduler{Engine: m, Snapshot: s, op: op, steps: map[string]*Step{}, gates: map[string]*gate{}, created: map[string]string{}, launched: map[string]bool{}, stopping: map[string]bool{}, before: map[string]string{}, verified: map[string]bool{}, results: make(chan completion, m.services.Parallelism())}
 	for i := range op.Steps {
 		t := &op.Steps[i]
 		q.steps[t.ID] = t
-		q.stopping[t.ID] = t.Intent == "stop" || t.Intent == "handoff"
+		q.stopping[t.ID] = t.Intent == "stop" || t.Intent == "handoff" || t.Intent == "retire"
 		for _, d := range t.Gates {
 			q.gates[d.ID] = &gate{}
 		}
 	}
-	sub := m.hub.Subscribe(ctx, events.Filter{Workspace: op.Workspace, Types: map[string]bool{"service.status.changed": true, "health.changed": true, "service.configuration.changed": true, "dependency.changed": true, "health.configuration.changed": true, "workspace.removed": true, "environment.updated": true, "profile.updated": true, "profile.deleted": true}})
+	q.behind = q.shielded()
+	sub := m.hub.Subscribe(ctx, events.Filter{Workspace: op.Workspace, Types: map[string]bool{"service.status.changed": true, "health.changed": true, "service.configuration.changed": true, "dependency.changed": true, "health.configuration.changed": true, "workspace.removed": true, "environment.updated": true, "profile.updated": true, "profile.deleted": true, "remote.environment.updated": true, "remote.endpoint.updated": true}})
 	defer sub.Close()
 	defer m.health.Demand(op.ID, nil)
 	q.checkRevision(ctx)
@@ -127,7 +135,7 @@ func (q *scheduler) finish(t *Step, state, msg string) {
 		t.Started = t.Finished
 	}
 	q.op.Done++
-	if state == "succeeded" || state == "already_running" || state == "satisfied" || state == "preserved" {
+	if succeeded(state) {
 		q.op.Successful++
 	} else if t.Optional && state != "cancelled" {
 		q.op.Warnings = append(q.op.Warnings, "Optional "+t.Name+" unavailable. "+msg)
@@ -140,10 +148,33 @@ func (q *scheduler) advance(ctx context.Context, t *Step) {
 	}
 	if !q.launched[t.ID] {
 		var waiting []string
-		if t.Intent != "stop" && t.Intent != "handoff" {
+		if q.op.applies() && (t.Intent == "stop" || t.Intent == "handoff" || t.Intent == "restart") {
+			// Check the new remote targets before disturbing what works.
+			pending, failed := q.remotes()
+			if failed != "" {
+				q.held = true
+				state := "blocked"
+				if t.Intent == "stop" {
+					state = "preserved"
+				}
+				q.finish(t, state, "Kept running. "+failed)
+				return
+			}
+			waiting = append(waiting, pending...)
+		}
+		for _, id := range q.behind[t.ID] {
+			switch dep := q.steps[id]; {
+			case dep.Finished == 0:
+				waiting = append(waiting, dep.Name)
+			case dep.State != "satisfied":
+				q.finish(t, "preserved", "Kept running. The local process of "+dep.Name+" still needs it")
+				return
+			}
+		}
+		if t.Intent != "stop" && t.Intent != "handoff" && t.Mode != "remote" {
 			// A transition frees ports and connections before it launches.
 			for _, other := range q.op.Steps {
-				if other.Intent == "stop" && other.Finished == 0 {
+				if other.Intent == "stop" && other.Finished == 0 && len(q.behind[other.ID]) == 0 {
 					waiting = append(waiting, other.Name+" to stop")
 				}
 			}
@@ -183,11 +214,13 @@ func (q *scheduler) advance(ctx context.Context, t *Step) {
 			}
 		}
 		if len(waiting) > 0 {
+			slices.Sort(waiting)
+			waiting = slices.Compact(waiting)
 			t.State = "waiting"
 			t.Message = "Waiting for " + strings.Join(waiting, ", ")
 			return
 		}
-		if t.Intent == "check" || t.Intent == "reuse" && q.services.Status(q.Nodes[t.ID]).State == "running" {
+		if t.Intent == "check" || t.Intent == "retire" || t.Intent == "reuse" && q.services.Status(q.Nodes[t.ID]).State == "running" {
 			q.launched[t.ID] = true
 		} else {
 			if q.workers >= cap(q.results) {
@@ -293,6 +326,13 @@ func (q *scheduler) observe(t *Step) {
 			if h.Error != "" {
 				reason += " · " + h.Error
 			}
+			if n.Mode == "remote" && h.State == "unhealthy" && h.At.UnixMilli() >= q.op.Created {
+				// The failure threshold already covers retries.
+				dead = reason
+				if h.Advice != "" {
+					dead += ". " + h.Advice
+				}
+			}
 			q.demand[d.Endpoint] = true
 		}
 		if dead != "" || time.Now().After(g.deadline) {
@@ -302,6 +342,9 @@ func (q *scheduler) observe(t *Step) {
 			}
 			if t.Mode == "external" {
 				g.failure += ". Managed externally. Start it manually or edit the endpoint."
+			}
+			if t.Mode == "remote" {
+				g.failure = "Unavailable in " + remoteName(q.Snapshot) + ". " + g.failure
 			}
 			if d.Kind == "optional" && !t.Optional {
 				optionalFailure = g.failure
@@ -327,8 +370,15 @@ func (q *scheduler) observe(t *Step) {
 	if optionalFailure != "" {
 		q.op.Warnings = append(q.op.Warnings, "Optional endpoint unavailable on "+t.Name+". "+optionalFailure)
 	}
+	q.verified[t.ID] = true
+	if t.Intent == "retire" {
+		q.retire(t, n)
+		return
+	}
 	state := "succeeded"
-	if t.Intent == "reuse" {
+	if t.Mode == "remote" && !slices.ContainsFunc(t.Gates, func(d dependency.Edge) bool { return d.Condition == "ready" && q.gates[d.ID].ready }) {
+		state = "unchecked"
+	} else if t.Intent == "reuse" {
 		state = "already_running"
 	} else if t.Intent == "check" {
 		state = "satisfied"
@@ -352,6 +402,10 @@ func (q *scheduler) complete(c completion) {
 		return
 	}
 	q.launched[c.id] = true
+	if t.Intent == "retire" {
+		q.finish(t, "satisfied", "Local process stopped")
+		return
+	}
 	if t.Intent == "handoff" {
 		t.State = "checking"
 		return
@@ -386,8 +440,8 @@ func (q *scheduler) finalize(ctx context.Context) {
 	cleanup := ctx.Err() != nil && a.cleanup
 	failed, success := false, false
 	for _, t := range q.op.Steps {
-		ok := t.State == "succeeded" || t.State == "already_running" || t.State == "satisfied" || t.State == "preserved"
-		if t.Root && ok {
+		ok := succeeded(t.State)
+		if t.Root && ok && t.State != "preserved" {
 			success = true
 		}
 		if !ok && !t.Optional {

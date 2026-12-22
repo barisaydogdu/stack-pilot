@@ -5,11 +5,19 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"stackpilot/internal/endpoint"
 )
 
 type fakeVault map[string]string
 
 func (f fakeVault) Named(name string) (string, bool) { _, ok := f[name]; return name, ok }
+func (f fakeVault) Service(ref endpoint.Reference) (string, *Problem) {
+	if ref.Service != "inventory-api" {
+		return "", &Problem{Code: "unknown_service", Message: "Unknown service " + ref.Service, Blocking: true}
+	}
+	return "https://inventory.staging.example.com/" + ref.Endpoint, nil
+}
 func (f fakeVault) Secret(id string) (string, error) { return f[id], nil }
 
 func text(kind, key, value string) Value { return Value{Key: key, Text: &value, Type: kind} }

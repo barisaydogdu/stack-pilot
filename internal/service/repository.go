@@ -6,16 +6,19 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"time"
 
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
+
+	"stackpilot/internal/endpoint"
 )
 
 const selection = `SELECT id,workspace_id,name,description,category,project_type,execution_mode,
- working_directory,executable,arguments_json,browser_url,tags_json,enabled,trusted,created_at,updated_at,
- (SELECT json_group_array(json_object('id',e.id,'name',e.name,'host',e.host,'protocol',e.protocol,
+ working_directory,executable,arguments_json,browser_url,tags_json,enabled,trusted,created_at,updated_at,service_key,
+ (SELECT json_group_array(json_object('id',e.id,'key',e.endpoint_key,'name',e.name,'host',e.host,'protocol',e.protocol,
  'port',e.port,'path',e.path,'container_port',e.container_port,'is_primary',json(iif(e.is_primary,'true','false'))) ORDER BY position)
  FROM service_endpoints e WHERE e.service_id=s.id),
  (SELECT json_group_array(json_object('id',f.id,'path',f.path,'required',json(iif(f.required,'true','false'))) ORDER BY position)
@@ -30,7 +33,7 @@ func scan(row interface{ Scan(...any) error }) (Service, error) {
 	var s Service
 	var args, tags, endpoints, refs, created, updated string
 	var docker *string
-	err := row.Scan(&s.ID, &s.WorkspaceID, &s.Name, &s.Description, &s.Category, &s.ProjectType, &s.Mode, &s.Directory, &s.Executable, &args, &s.BrowserURL, &tags, &s.Enabled, &s.Trusted, &created, &updated, &endpoints, &refs, &docker)
+	err := row.Scan(&s.ID, &s.WorkspaceID, &s.Name, &s.Description, &s.Category, &s.ProjectType, &s.Mode, &s.Directory, &s.Executable, &args, &s.BrowserURL, &tags, &s.Enabled, &s.Trusted, &created, &updated, &s.Key, &endpoints, &refs, &docker)
 	if errors.Is(err, sql.ErrNoRows) {
 		return s, ErrMissing
 	}
@@ -99,6 +102,9 @@ func list(ctx context.Context, tx *sql.Tx, workspaceID string) ([]Service, error
 }
 
 func save(ctx context.Context, tx *sql.Tx, s *Service, create bool) error {
+	if err := assignKeys(ctx, tx, s, create); err != nil {
+		return err
+	}
 	args, _ := json.Marshal(s.Arguments)
 	tags, _ := json.Marshal(s.Tags)
 	s.UpdatedAt = time.Now().UTC()
@@ -106,9 +112,9 @@ func save(ctx context.Context, tx *sql.Tx, s *Service, create bool) error {
 	query := `UPDATE services SET name=?,name_key=?,description=?,category=?,project_type=?,execution_mode=?,working_directory=?,executable=?,arguments_json=?,browser_url=?,tags_json=?,enabled=?,updated_at=? WHERE id=?`
 	if create {
 		s.CreatedAt = s.UpdatedAt
-		values = append(values, s.WorkspaceID, s.CreatedAt.Format(time.RFC3339Nano))
-		query = `INSERT INTO services(name,name_key,description,category,project_type,execution_mode,working_directory,executable,arguments_json,browser_url,tags_json,enabled,updated_at,id,workspace_id,created_at)
- VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+		values = append(values, s.WorkspaceID, s.CreatedAt.Format(time.RFC3339Nano), s.Key)
+		query = `INSERT INTO services(name,name_key,description,category,project_type,execution_mode,working_directory,executable,arguments_json,browser_url,tags_json,enabled,updated_at,id,workspace_id,created_at,service_key)
+ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
 	}
 	if _, err := tx.ExecContext(ctx, query, values...); err != nil {
 		var dbErr *sqlite.Error
@@ -130,8 +136,8 @@ func save(ctx context.Context, tx *sql.Tx, s *Service, create bool) error {
 		if create || e.ID == "" {
 			e.ID = rand.Text()
 		}
-		_, err := tx.ExecContext(ctx, `INSERT INTO service_endpoints(id,service_id,position,name,name_key,protocol,host,port,path,is_primary,container_port)
- VALUES(?,?,?,?,?,?,?,?,?,?,?)`, e.ID, s.ID, i, e.Name, fold(e.Name), e.Protocol, e.Host, e.Port, e.Path, e.Primary, e.Container)
+		_, err := tx.ExecContext(ctx, `INSERT INTO service_endpoints(id,service_id,position,name,name_key,protocol,host,port,path,is_primary,container_port,endpoint_key)
+ VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, e.ID, s.ID, i, e.Name, fold(e.Name), e.Protocol, e.Host, e.Port, e.Path, e.Primary, e.Container, e.Key)
 		if err != nil {
 			return err
 		}
@@ -155,6 +161,46 @@ func save(ctx context.Context, tx *sql.Tx, s *Service, create bool) error {
 	}
 	s.References = refs
 	return saveDocker(ctx, tx, s)
+}
+
+// assignKeys derives missing reference keys. Existing keys never change here.
+func assignKeys(ctx context.Context, tx *sql.Tx, s *Service, create bool) error {
+	used := map[string]bool{}
+	for _, e := range s.Endpoints {
+		used[e.Key] = e.Key != ""
+	}
+	for i := range s.Endpoints {
+		if e := &s.Endpoints[i]; e.Key == "" {
+			e.Key = free(endpoint.Key(e.Name, "endpoint"), used)
+		}
+	}
+	if !create || s.Key != "" {
+		return nil
+	}
+	rows, err := tx.QueryContext(ctx, "SELECT service_key FROM services WHERE workspace_id=?", s.WorkspaceID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	taken := map[string]bool{}
+	for rows.Next() {
+		var key string
+		if err = rows.Scan(&key); err != nil {
+			return err
+		}
+		taken[key] = true
+	}
+	s.Key = free(endpoint.Key(s.Name, "service"), taken)
+	return rows.Err()
+}
+
+func free(base string, used map[string]bool) string {
+	key := base
+	for n := 2; used[key]; n++ {
+		key = fmt.Sprintf("%s-%d", base, n)
+	}
+	used[key] = true
+	return key
 }
 
 // CopyWorkspace uses the transaction that created the destination workspace.

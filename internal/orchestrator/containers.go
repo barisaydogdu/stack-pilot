@@ -23,6 +23,15 @@ type Preserved struct {
 // lifecycle reports whether StackPilot has any lifecycle for this mode.
 func lifecycle(n service.Service) bool { return n.Mode == "local" || n.Docker != nil }
 
+// observed services are managed elsewhere. StackPilot only checks them.
+func observed(n service.Service) bool { return n.Mode == "external" || n.Mode == "remote" }
+
+// controllable includes a process that StackPilot started before a
+// configuration change moved its service to another mode.
+func controllable(n service.Service, r process.Status) bool {
+	return lifecycle(n) || observed(n) && r.PID != nil
+}
+
 // startable is the permission for automatic dependency startup.
 func startable(n service.Service) bool {
 	return n.Mode == "local" || n.Docker != nil && n.Docker.Managed() && n.Docker.AutoStart
@@ -31,7 +40,7 @@ func startable(n service.Service) bool {
 // up is the Running startup condition. A container can additionally require
 // its own Docker health check.
 func up(n service.Service, r process.Status) bool {
-	if n.Mode == "external" {
+	if observed(n) {
 		return true
 	}
 	return r.State == "running" && (n.Docker == nil || !n.Docker.NativeHealth || r.Container != nil && r.Container.Health == "healthy")
@@ -40,6 +49,9 @@ func up(n service.Service, r process.Status) bool {
 // waiting describes the runtime half of an unmet gate. A nonempty failure
 // cannot be fixed by waiting.
 func waiting(n service.Service, r process.Status) (reason, failure string) {
+	if n.Mode == "remote" {
+		return "remote endpoint", ""
+	}
 	if n.Docker == nil {
 		return "managed process", ""
 	}

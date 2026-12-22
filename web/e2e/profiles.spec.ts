@@ -136,7 +136,7 @@ setInterval(()=>{},1000)`,
 
   // Workspace and service values, a secret and an environment file.
   await page.goto("/workspaces/" + ws.id);
-  await page.getByRole("link", { name: "Environment" }).click();
+  await page.getByRole("link", { name: "Environment", exact: true }).click();
   const button = (name: string | RegExp) =>
     page.getByRole("button", { name, exact: typeof name === "string" });
   async function add(key: string, value: string, scope = "Workspace") {
@@ -237,11 +237,9 @@ setInterval(()=>{},1000)`,
   await expect(page.getByText("Applied: Full Stack")).toBeVisible();
   await button("Preview profile changes").click();
   const preview = page.getByRole("dialog", { name: /Apply Profile/ });
-  await expect(preview.getByLabel("Stop", { exact: true })).toContainText(
-    "Storefront",
-  );
-  await expect(preview.getByLabel("Restart")).toContainText("LOG_LEVEL");
-  await expect(preview.getByLabel("Keep running")).toContainText(
+  await expect(preview.getByLabel("Will stop")).toContainText("Storefront");
+  await expect(preview.getByLabel("Will restart")).toContainText("LOG_LEVEL");
+  await expect(preview.getByLabel("Already running")).toContainText(
     "Inventory API",
   );
   await expect(preview.getByText("debug → warn")).toHaveCount(1);
@@ -260,7 +258,7 @@ setInterval(()=>{},1000)`,
   await capture(page, "overview");
 
   // A shared value only affects services that really receive it.
-  await page.getByRole("link", { name: "Environment" }).click();
+  await page.getByRole("link", { name: "Environment", exact: true }).click();
   await button("Edit value of LOG_LEVEL in Workspace").click();
   await page.getByLabel("Value of LOG_LEVEL").fill("notice");
   await page.keyboard.press("Enter");
@@ -287,7 +285,7 @@ setInterval(()=>{},1000)`,
   await page.keyboard.press("Escape");
 
   // Export without secret values, then import into another workspace.
-  await page.getByRole("link", { name: "Environment" }).click();
+  await page.getByRole("link", { name: "Environment", exact: true }).click();
   await button("Export configuration").click();
   const document = page.getByLabel("stackpilot.yaml");
   const yaml = await document.inputValue();

@@ -6,13 +6,8 @@ import { ProfileBar } from "../profiles/ProfileBar";
 import { WorkspaceIcon } from "./actions";
 import { useWorkspace } from "./queries";
 
-export function WorkspaceTabs({
-  id,
-  active,
-}: {
-  id: string;
-  active: "environment" | "profiles";
-}) {
+type Page = "environment" | "remote" | "profiles";
+export function WorkspaceTabs({ id, active }: { id: string; active: Page }) {
   const base = "/workspaces/" + id;
   const current = (page: string) => (page === active ? "page" : undefined);
   return (
@@ -20,6 +15,9 @@ export function WorkspaceTabs({
       <Link to={base}>Overview</Link>
       <Link to={base + "/environment"} aria-current={current("environment")}>
         Environment
+      </Link>
+      <Link to={base + "/remote-environments"} aria-current={current("remote")}>
+        Remote Environments
       </Link>
       <Link to={base + "/profiles"} aria-current={current("profiles")}>
         Profiles
@@ -38,7 +36,7 @@ export function WorkspacePage({
   children,
 }: {
   id: string;
-  active: "environment" | "profiles";
+  active: Page;
   children: (item: Workspace) => ReactNode;
 }) {
   const { data: item, isPending, error, refetch } = useWorkspace(id);

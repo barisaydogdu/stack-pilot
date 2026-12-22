@@ -20,6 +20,7 @@ type Snapshot struct {
 
 	config    service.Configuration
 	conflicts map[string]string // unsupported profile combinations by service
+	full      *dependency.Graph // configured links, including those behind remote services
 }
 
 type Request struct {
@@ -64,6 +65,10 @@ type Plan struct {
 	Warnings  []string `json:"warnings"`
 	// Transition summarizes a profile action for review.
 	Transition *Transition `json:"transition,omitempty"`
+	// Environment names the remote environment that this plan contacts.
+	Environment string `json:"remote_environment,omitempty"`
+	// Skipped lists local dependencies behind a remote service.
+	Skipped []Item `json:"skipped"`
 }
 
 type view struct {
@@ -132,7 +137,7 @@ func plan(s Snapshot, r Request, v view) (Plan, error) {
 				}
 				continue
 			}
-			if lifecycle(n) && (stop && v.runtime[id].PID != nil || !stop && n.Enabled) {
+			if controllable(n, v.runtime[id]) && stop && v.runtime[id].PID != nil || lifecycle(n) && !stop && n.Enabled {
 				p.IDs = append(p.IDs, id)
 			} else if !stop {
 				p.Warnings = append(p.Warnings, n.Name+" skipped as a root ("+n.Mode+" or disabled)")
@@ -144,7 +149,7 @@ func plan(s Snapshot, r Request, v view) (Plan, error) {
 	}
 	roots := map[string]bool{}
 	for _, id := range p.IDs {
-		if roots[id] || !lifecycle(s.Nodes[id]) && !(v.observe && s.Nodes[id].Mode == "external") {
+		if roots[id] || !lifecycle(s.Nodes[id]) && !(stop && controllable(s.Nodes[id], v.runtime[id])) && !(v.observe && observed(s.Nodes[id])) {
 			return p, errors.New("Select distinct local or Docker services in this workspace")
 		}
 		roots[id] = true
@@ -257,7 +262,7 @@ func plan(s Snapshot, r Request, v view) (Plan, error) {
 		if v.runtime[id].State == "missing" {
 			st.Problem = "The registered container no longer exists. Reconnect it"
 		}
-		if !lifecycle(n) && n.Mode != "external" {
+		if !lifecycle(n) && !observed(n) {
 			st.Problem = "Unsupported execution mode"
 		}
 		if st.Root && n.Docker != nil && n.Docker.NativeHealth {
@@ -268,6 +273,12 @@ func plan(s Snapshot, r Request, v view) (Plan, error) {
 				if c := s.Checks[ep.ID]; c.Enabled {
 					st.Gates = append(st.Gates, dependency.Edge{ID: "root:" + ep.ID, Target: id, Kind: "required", Condition: "ready", Endpoint: ep.ID, Timeout: c.StartupTimeout, Enabled: true})
 				}
+			}
+		}
+		if n.Mode == "remote" {
+			p.Environment = remoteName(s)
+			if !slices.ContainsFunc(st.Gates, func(d dependency.Edge) bool { return d.Condition == "ready" }) && st.Problem == "" {
+				p.Warnings = append(p.Warnings, n.Name+" is used without an availability check")
 			}
 		}
 		st.Ready = len(st.Gates) > 0
@@ -288,6 +299,7 @@ func plan(s Snapshot, r Request, v view) (Plan, error) {
 		}
 		p.Steps = append(p.Steps, st)
 	}
+	p.Skipped = skipped(s, p.IDs, included)
 	slices.SortStableFunc(p.Steps, func(a, b Step) int {
 		if a.Optional == b.Optional {
 			return 0

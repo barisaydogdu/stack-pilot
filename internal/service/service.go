@@ -22,11 +22,13 @@ func (e InUse) Error() string { return string(e) }
 type Manager struct {
 	SaveLinks func(context.Context, *sql.Tx, Service, []Relationship) error
 	// Guard reserves explicit lifecycle requests alongside planned operations.
-	Guard   func(Service, string) (func(string), error)
-	db      *sql.DB
-	roots   filesystem.Roots
-	runtime *process.Manager
-	docker  *docker.Manager
+	Guard func(Service, string) (func(string), error)
+	// Readiness validates and normalizes the check of a remote endpoint.
+	Readiness func(*RemoteEndpoint) error
+	db        *sql.DB
+	roots     filesystem.Roots
+	runtime   *process.Manager
+	docker    *docker.Manager
 	// Secrets holds values. The default store keeps them in memory only.
 	Secrets   *secrets.Store
 	overrides overrides
@@ -82,10 +84,10 @@ func (m *Manager) Create(ctx context.Context, workspaceID string, c Changes) (Se
 	if err := m.validate(&s.Config, "", ""); err != nil {
 		return Service{}, err
 	}
-	return m.insert(ctx, s, c.Dependencies)
+	return m.insert(ctx, s, c.Dependencies, c.Remote)
 }
 
-func (m *Manager) insert(ctx context.Context, s Service, links *[]Relationship) (Service, error) {
+func (m *Manager) insert(ctx context.Context, s Service, links *[]Relationship, remote *[]RemoteInput) (Service, error) {
 	workspaceID := s.WorkspaceID
 	tx, err := m.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -95,12 +97,31 @@ func (m *Manager) insert(ctx context.Context, s Service, links *[]Relationship) 
 	if err = exists(ctx, tx, workspaceID); err != nil {
 		return Service{}, err
 	}
-	return m.persist(ctx, tx, s, true, links)
+	return m.persist(ctx, tx, s, true, links, remote)
 }
 
-func (m *Manager) persist(ctx context.Context, tx *sql.Tx, s Service, create bool, links *[]Relationship) (Service, error) {
+func (m *Manager) persist(ctx context.Context, tx *sql.Tx, s Service, create bool, links *[]Relationship, remote *[]RemoteInput) (Service, error) {
 	if err := save(ctx, tx, &s, create); err != nil {
 		return Service{}, err
+	}
+	if remote != nil {
+		for i, in := range *remote {
+			c, err := LoadConfiguration(ctx, tx, s.WorkspaceID, Base)
+			if err != nil {
+				return Service{}, err
+			}
+			if _, err = m.InsertRemote(ctx, tx, c, s.ID, in); err != nil {
+				var fields Fields
+				if !errors.As(err, &fields) {
+					return Service{}, err
+				}
+				nested := Fields{}
+				for k, v := range fields {
+					nested[fmt.Sprintf("remote_endpoints.%d.%s", i, k)] = v
+				}
+				return Service{}, nested
+			}
+		}
 	}
 	if links != nil {
 		if m.SaveLinks == nil {
@@ -150,16 +171,22 @@ func (m *Manager) Update(ctx context.Context, id string, c Changes) (Service, er
 			return Service{}, err
 		}
 	}
-	valid := map[string]bool{}
+	if c.Remote != nil {
+		return Service{}, Fields{"remote_endpoints": "Edit remote endpoints separately"}
+	}
+	valid, named := map[string]bool{}, map[string]string{}
 	for _, e := range s.Endpoints {
-		valid[e.ID] = true
+		valid[e.ID], named[e.ID] = true, e.Key
 	}
 	previous, previousMode := s.Directory, s.Mode
 	if s.Mode != "local" && c.Mode != nil && *c.Mode == "local" {
 		previous = ""
 	}
 	c.apply(&s.Config)
-	for _, e := range s.Endpoints {
+	for i, e := range s.Endpoints {
+		if e.Key == "" {
+			s.Endpoints[i].Key = named[e.ID]
+		}
 		if e.ID != "" && !valid[e.ID] {
 			return Service{}, Fields{"endpoints": "Unknown or repeated endpoint ID"}
 		}
@@ -168,7 +195,7 @@ func (m *Manager) Update(ctx context.Context, id string, c Changes) (Service, er
 	if err = m.validate(&s.Config, previous, previousMode); err != nil {
 		return Service{}, err
 	}
-	return m.persist(ctx, tx, s, false, c.Dependencies)
+	return m.persist(ctx, tx, s, false, c.Dependencies, nil)
 }
 
 func (m *Manager) Duplicate(ctx context.Context, id string) (Service, error) {
@@ -189,7 +216,7 @@ func (m *Manager) Duplicate(ctx context.Context, id string) (Service, error) {
 		return Service{}, err
 	}
 	source := s.ID
-	s.ID = rand.Text()
+	s.ID, s.Key = rand.Text(), ""
 	base := []rune(s.Name)
 	for n := 1; ; n++ {
 		suffix := " Copy"
@@ -206,6 +233,16 @@ func (m *Manager) Duplicate(ctx context.Context, id string) (Service, error) {
 		}
 		if err = environment.Replace(ctx, tx, environment.Owner{Workspace: s.WorkspaceID, Service: s.ID}, nil, c.scope("", source)); err != nil {
 			return Service{}, err
+		}
+		for _, env := range c.Environments {
+			for _, e := range env.Endpoints {
+				if e.Service == source {
+					e.ID, e.Service, e.Created = rand.Text(), s.ID, ""
+					if err = writeRemote(ctx, tx, &e); err != nil {
+						return Service{}, err
+					}
+				}
+			}
 		}
 		s.Trusted = false
 		if err = tx.Commit(); err != nil {

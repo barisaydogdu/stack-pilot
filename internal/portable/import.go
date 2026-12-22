@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -17,6 +18,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"stackpilot/internal/dependency"
+	"stackpilot/internal/endpoint"
 	"stackpilot/internal/environment"
 	"stackpilot/internal/events"
 	"stackpilot/internal/health"
@@ -59,6 +61,19 @@ type ServiceReport struct {
 	Needs        string     `json:"needs,omitempty"` // directory or container
 }
 
+// RemoteReport is one remote endpoint that needs a review after the import.
+type RemoteReport struct {
+	Environment string `json:"environment"`
+	Service     string `json:"service"`
+	Name        string `json:"name"`
+	Protocol    string `json:"protocol"`
+	Host        string `json:"host"`
+	Port        int    `json:"port"`
+	Network     string `json:"network_access"`
+	Auth        string `json:"auth_type"`
+	Placeholder bool   `json:"placeholder"`
+}
+
 type ProfileReport struct {
 	Name     string   `json:"name"`
 	Roots    []string `json:"roots"`
@@ -70,6 +85,7 @@ type Report struct {
 	Workspace string          `json:"workspace_id,omitempty"`
 	Name      string          `json:"name"`
 	Services  []ServiceReport `json:"services"`
+	Remote    []RemoteReport  `json:"remote_endpoints"`
 	Profiles  []ProfileReport `json:"profiles"`
 	Secrets   []string        `json:"secrets"`
 	Missing   []Problem       `json:"missing"`
@@ -124,7 +140,7 @@ func parseError(r *Report, err error) {
 }
 
 func report() Report {
-	return Report{Services: []ServiceReport{}, Profiles: []ProfileReport{}, Secrets: []string{}, Missing: []Problem{}, Warnings: []string{}, Errors: []Problem{}}
+	return Report{Services: []ServiceReport{}, Remote: []RemoteReport{}, Profiles: []ProfileReport{}, Secrets: []string{}, Missing: []Problem{}, Warnings: []string{}, Errors: []Problem{}}
 }
 
 // influential variables can change which code a trusted command runs.
@@ -178,7 +194,7 @@ func (m *importer) config(key string, x Service) service.Config {
 		}
 	}
 	for _, ep := range x.Endpoints {
-		c.Endpoints = append(c.Endpoints, service.Endpoint{Name: ep.Name, Protocol: ep.Protocol, Host: ep.Host, Port: ep.Port, Path: ep.Path, Primary: ep.Primary, Container: ep.Container})
+		c.Endpoints = append(c.Endpoints, service.Endpoint{Key: ep.Key, Name: ep.Name, Protocol: ep.Protocol, Host: ep.Host, Port: ep.Port, Path: ep.Path, Primary: ep.Primary, Container: ep.Container})
 	}
 	return c
 }
@@ -226,6 +242,16 @@ func (p *Porter) Import(ctx context.Context, in Request, commit bool) (Report, e
 		r.fail("services", "Use at most %d services and %d profiles", maxServices, maxProfiles)
 		return r, nil
 	}
+	remote := 0
+	for _, env := range d.Remote {
+		for _, s := range env.Services {
+			remote += len(s.Endpoints)
+		}
+	}
+	if len(d.Remote) > maxEnvironments || remote > maxRemote {
+		r.fail("remote_environments", "Use at most %d remote environments and %d remote endpoints", maxEnvironments, maxRemote)
+		return r, nil
+	}
 	if in.Root != "" {
 		root, canonical, err := p.Services.Roots().Open(in.Root)
 		if err != nil {
@@ -244,6 +270,8 @@ func (p *Porter) Import(ctx context.Context, in Request, commit bool) (Report, e
 		at := "services." + key
 		if !portableKey.MatchString(key) {
 			r.fail(at, "Use lowercase letters, digits, dots, dashes and underscores in service keys")
+		} else if strings.Contains(key+".", ".endpoints.") {
+			r.fail(at, "A service key cannot contain .endpoints, which references use")
 		}
 		item := ServiceReport{Key: key, Name: x.Name, Mode: x.Mode, Category: x.Category, Executable: x.Executable, Arguments: x.Arguments, Directory: x.Directory, Files: []string{}, Variables: slices.Sorted(maps.Keys(x.Environment)), Dependencies: []string{}, Container: x.Container}
 		if item.Name == "" {
@@ -275,11 +303,11 @@ func (p *Porter) Import(ctx context.Context, in Request, commit bool) (Report, e
 				}
 				d.Services[key] = x
 			}
-		} else if !slices.Contains([]string{"local", "external"}, x.Mode) {
-			r.fail(at+".mode", "Execution mode %q is not supported. Use local, external or docker", x.Mode)
+		} else if !slices.Contains([]string{"local", "external", "remote"}, x.Mode) {
+			r.fail(at+".mode", "Execution mode %q is not supported. Use local, docker, external or remote", x.Mode)
 		}
 		c := m.config(key, x)
-		if x.Mode == "local" || x.Mode == "external" && (x.Directory != "" || len(x.Files) > 0) {
+		if x.Mode == "local" || x.Mode != "docker" && (x.Directory != "" || len(x.Files) > 0) {
 			path, problem := locate(in, key, x)
 			if problem != "" {
 				item.Needs = "directory"
@@ -322,6 +350,7 @@ func (p *Porter) Import(ctx context.Context, in Request, commit bool) (Report, e
 		}
 		r.Profiles = append(r.Profiles, item)
 	}
+	m.endpoints(d)
 	names := m.collect(d)
 	r.Secrets = names
 	if len(names) > 0 {
@@ -363,6 +392,131 @@ func (m *importer) references(d Document) {
 	}
 }
 
+// endpoints lists the destinations that the document introduces.
+func (m *importer) endpoints(d Document) {
+	r := m.report
+	for _, key := range slices.Sorted(maps.Keys(d.Remote)) {
+		env := d.Remote[key]
+		if env.Name == "" {
+			env.Name = key
+		}
+		for _, name := range slices.Sorted(maps.Keys(env.Services)) {
+			at := "remote_environments." + key + ".services." + name
+			target, ok := d.Services[name]
+			if !ok {
+				r.fail(at, "Unknown service %s", name)
+			}
+			if target.Name == "" {
+				target.Name = name
+			}
+			for i, ep := range env.Services[name].Endpoints {
+				item := RemoteReport{Environment: env.Name, Service: target.Name, Name: ep.Name, Protocol: ep.Protocol, Host: ep.Host, Port: ep.Port, Network: network(ep), Placeholder: strings.HasSuffix(ep.Host, placeholder)}
+				if ep.Auth != nil {
+					item.Auth = ep.Auth.Type
+				}
+				if item.Port == 0 {
+					item.Port = endpoint.DefaultPort(ep.Protocol)
+				}
+				r.Remote = append(r.Remote, item)
+				if item.Placeholder {
+					r.miss(fmt.Sprintf("%s.endpoints.%d.host", at, i), "Enter the real host of %s", target.Name)
+				}
+			}
+		}
+	}
+	if len(r.Remote) > 0 {
+		r.Warnings = append(r.Warnings, fmt.Sprintf("Imported remote endpoints stay inactive until you review and approve them: %d", len(r.Remote)))
+	}
+}
+
+// network proposes the access that an approval would grant. It approves nothing.
+func network(ep RemoteEndpoint) string {
+	if ep.Network != "" {
+		return ep.Network
+	}
+	if class, known := endpoint.Literal(ep.Host); known && class != "" {
+		return class
+	}
+	return endpoint.Public
+}
+
+// remote stores environments and returns their IDs by document key.
+func (m *importer) remote(ctx context.Context, tx *sql.Tx, workspace string, d Document, index map[string]service.Service) (map[string]string, error) {
+	r := m.report
+	ids := map[string]string{}
+	defaults := 0
+	for _, key := range slices.Sorted(maps.Keys(d.Remote)) {
+		x := d.Remote[key]
+		if x.Name == "" {
+			x.Name = key
+		}
+		if x.Default {
+			defaults++
+		}
+		in := service.RemoteEnvironmentInput{Name: &x.Name, Description: &x.Description, Default: &x.Default}
+		if x.Color != "" {
+			in.Color = &x.Color
+		}
+		env, err := service.InsertEnvironment(ctx, tx, workspace, in)
+		if err != nil {
+			r.explain("remote_environments."+key, err)
+			continue
+		}
+		ids[key] = env.ID
+	}
+	if defaults > 1 {
+		r.fail("remote_environments", "Choose only one default remote environment")
+	}
+	if len(r.Errors) > 0 {
+		return ids, nil
+	}
+	c, err := service.LoadConfiguration(ctx, tx, workspace, service.Base)
+	if err != nil {
+		return ids, err
+	}
+	for _, key := range slices.Sorted(maps.Keys(d.Remote)) {
+		for _, name := range slices.Sorted(maps.Keys(d.Remote[key].Services)) {
+			list := d.Remote[key].Services[name].Endpoints
+			for i, ep := range list {
+				at := fmt.Sprintf("remote_environments.%s.services.%s.endpoints.%d", key, name, i)
+				in, err := m.endpoint(ep)
+				if err != nil {
+					r.fail(at+".health", "%s", err.Error())
+					continue
+				}
+				environment, primary := ids[key], ep.Primary || len(list) == 1
+				in.Environment, in.Primary = &environment, &primary
+				if _, err = m.Services.InsertRemote(ctx, tx, c, index[name].ID, in); err != nil {
+					r.explain(at, err)
+				}
+			}
+		}
+	}
+	return ids, nil
+}
+
+func (m *importer) endpoint(ep RemoteEndpoint) (service.RemoteInput, error) {
+	access := network(ep)
+	in := service.RemoteInput{Key: &ep.Key, Name: &ep.Name, Protocol: &ep.Protocol, Host: &ep.Host, Port: &ep.Port, Path: &ep.Path, TLS: &ep.TLS, Enabled: ep.Enabled, Network: &access}
+	if ep.Auth != nil {
+		secret := m.secrets[ep.Auth.Secret]
+		in.Auth, in.AuthName, in.Secret = &ep.Auth.Type, &ep.Auth.Name, &secret
+	}
+	if ep.Health != nil {
+		c, err := parseCheck(ep.Health, health.RemoteDefaults())
+		if err != nil {
+			return in, err
+		}
+		raw, err := json.Marshal(c)
+		if err != nil {
+			return in, err
+		}
+		readiness := json.RawMessage(raw)
+		in.Readiness = &readiness
+	}
+	return in, nil
+}
+
 // collect registers every declared or used secret name.
 func (m *importer) collect(d Document) []string {
 	names := slices.Collect(maps.Keys(d.Secrets))
@@ -374,6 +528,15 @@ func (m *importer) collect(d Document) []string {
 	add(d.Environment)
 	for _, s := range d.Services {
 		add(s.Environment)
+	}
+	for _, env := range d.Remote {
+		for _, s := range env.Services {
+			for _, ep := range s.Endpoints {
+				if ep.Auth != nil {
+					names = append(names, ep.Auth.Secret)
+				}
+			}
+		}
 	}
 	for _, p := range d.Profiles {
 		names = append(names, referenced(p)...)
@@ -443,7 +606,7 @@ func (m *importer) build(ctx context.Context, tx *sql.Tx, in Request, d Document
 	var items []service.Service
 	for _, key := range order {
 		s := prepared[key]
-		s.ID, s.WorkspaceID = rand.Text(), w.ID
+		s.ID, s.WorkspaceID, s.Key = rand.Text(), w.ID, key
 		if err = service.Insert(ctx, tx, &s); err != nil {
 			r.explain("services."+key, err)
 			return nil, nil
@@ -461,7 +624,7 @@ func (m *importer) build(ctx context.Context, tx *sql.Tx, in Request, d Document
 			if ep.Health == nil {
 				continue
 			}
-			c, err := parseCheck(ep.Health)
+			c, err := parseCheck(ep.Health, health.Defaults())
 			if err != nil {
 				r.fail(fmt.Sprintf("services.%s.endpoints.%d.health", key, i), "%s", err.Error())
 				continue
@@ -494,6 +657,10 @@ func (m *importer) build(ctx context.Context, tx *sql.Tx, in Request, d Document
 			return nil, nil
 		}
 	}
+	remote, err := m.remote(ctx, tx, w.ID, d, index)
+	if err != nil {
+		return nil, err
+	}
 	defaults := 0
 	for _, key := range slices.Sorted(maps.Keys(d.Profiles)) {
 		x := d.Profiles[key]
@@ -503,7 +670,7 @@ func (m *importer) build(ctx context.Context, tx *sql.Tx, in Request, d Document
 		if x.Default {
 			defaults++
 		}
-		changes, ok := m.profile("profiles."+key, x, index)
+		changes, ok := m.profile("profiles."+key, x, index, remote)
 		if !ok {
 			continue
 		}
@@ -595,7 +762,7 @@ func connect(d Document, index map[string]service.Service, checked map[string]st
 	return e, ""
 }
 
-func (m *importer) profile(path string, x Profile, index map[string]service.Service) (profile.Changes, bool) {
+func (m *importer) profile(path string, x Profile, index map[string]service.Service, remote map[string]string) (profile.Changes, bool) {
 	variables := m.variables(path+".environment", x.Environment)
 	c := profile.Changes{Name: &x.Name, Description: &x.Description, Default: &x.Default, Variables: &variables}
 	if x.Icon != "" {
@@ -606,6 +773,14 @@ func (m *importer) profile(path string, x Profile, index map[string]service.Serv
 	}
 	services := map[string]*profile.Service{}
 	valid := true
+	if x.Remote != "" {
+		if id, ok := remote[x.Remote]; ok {
+			c.Remote = &id
+		} else {
+			m.report.fail(path+".remote_environment", "Unknown remote environment %s", x.Remote)
+			valid = false
+		}
+	}
 	entry := func(key string) *profile.Service {
 		s, ok := index[key]
 		if !ok {
@@ -690,7 +865,11 @@ func (p *Porter) ImportProfile(ctx context.Context, id, content string, commit b
 		index[key] = s.Nodes[id]
 	}
 	d.Profile.Default = false
-	changes, ok := m.profile("profile", *d.Profile, index)
+	remote := map[string]string{}
+	for id, key := range e.remote {
+		remote[key] = id
+	}
+	changes, ok := m.profile("profile", *d.Profile, index, remote)
 	item := ProfileReport{Name: r.Name, Roots: d.Profile.Roots, Excluded: d.Profile.Excluded}
 	r.Profiles = append(r.Profiles, item)
 	created := ""
@@ -762,7 +941,7 @@ func (p *Porter) Register(r chi.Router) {
 		})
 	}
 	r.Get("/api/v1/workspaces/{id}/export", func(w http.ResponseWriter, r *http.Request) {
-		result, err := p.Export(r.Context(), chi.URLParam(r, "id"))
+		result, err := p.Export(r.Context(), chi.URLParam(r, "id"), r.URL.Query().Get("remote") == "placeholder")
 		reply(w, 200, result, err)
 	})
 	r.Get("/api/v1/profiles/{id}/export", func(w http.ResponseWriter, r *http.Request) {

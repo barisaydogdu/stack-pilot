@@ -15,7 +15,7 @@ Open **Profiles** and choose **New profile**. Pick the services you want to work
 
 Expand a row to override the execution mode, the observed endpoint address, the startup condition or variables of that service. **Profile environment** applies to all its services. See the [precedence](environment-management.md).
 
-- Mode overrides cover Local, Docker and External. Docker needs an existing [container registration](docker-integration.md) on the service.
+- Mode overrides cover Local, Docker, External and Remote. Remote uses the **Remote environment** of the profile and needs an approved endpoint there. See [hybrid development](hybrid-development.md). Docker needs an existing [container registration](docker-integration.md) on the service.
 - With External, StackPilot stops managing the service in this profile. Consumers need the Ready condition and a health check, because no managed process exists.
 - An endpoint override changes where StackPilot looks. It does not make your application listen there. Set the matching variable too.
 - An excluded optional dependency is skipped. An excluded required one must be resolved first.
@@ -46,7 +46,9 @@ Choose **Base workspace** to apply no profile. That restarts services whose conf
 - A service you started yourself is kept when a profile does not include it. **Also stop manually started services** changes this for one transition.
 - A dependency that another running service needs is kept.
 - A container follows its own permissions. Monitor Only containers and containers without automatic shutdown keep running, and the preview gives the reason.
-- A switch from Local or Docker to External stops the managed instance. Start your own afterwards.
+- A switch from Local to External stops the managed process. Start your own afterwards.
+- A switch from Local to Remote stops the local process after its consumers have restarted.
+- A container keeps running when its service becomes External or Remote.
 
 Example: Full Stack runs Storefront, Order API, Inventory API and Notification Worker. Backend Development has the root Order API with `LOG_LEVEL=warn`. Applying it stops Storefront and Notification Worker, restarts Order API and leaves Inventory API untouched.
 

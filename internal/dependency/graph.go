@@ -49,16 +49,22 @@ func New(items []service.Service, edges []Edge) (*Graph, error) {
 			return nil, fmt.Errorf("Invalid relationship type or startup condition")
 		case d.Timeout < 100 || d.Timeout > 600000:
 			return nil, fmt.Errorf("Startup timeout must be 100–600000 ms")
-		case d.Auto && (b.Mode != "local" && b.Mode != "docker" || d.Kind == "informational"):
+		case d.Auto && (!launchable(b) || d.Kind == "informational"):
 			return nil, fmt.Errorf("Only local and Docker startup dependencies support auto-start")
 		case d.Condition == "ready" && d.Endpoint == "":
 			return nil, fmt.Errorf("Ready requires a target endpoint")
-		case d.Kind != "informational" && d.Condition == "running" && (b.Mode != "local" && b.Mode != "docker" || d.Endpoint != ""):
+		case d.Kind != "informational" && d.Condition == "running" && (!launchable(b) || d.Endpoint != ""):
 			return nil, fmt.Errorf("Running requires a local process or container without an endpoint. Use Ready for endpoints")
 		}
 		seen[key] = true
 	}
 	return g, nil
+}
+
+// launchable keeps startup links valid while a service is switched to Remote.
+// The effective graph turns them into availability checks.
+func launchable(s service.Service) bool {
+	return s.Mode == "local" || s.Mode == "docker" || s.Mode == "remote"
 }
 
 // Overlay builds a graph from validated links that a profile has adjusted.

@@ -170,3 +170,15 @@ The service manager resolves the environment while it holds the start reservatio
 Migration 006 adds `environment_variables`, `secret_references`, `profiles`, `profile_services` and `workspace_settings`, plus a required flag on file references. Values, fingerprints and runtime overrides are never stored. The applied profile is stored, its processes are not.
 
 See [environment management](environment-management.md) and [development profiles](development-profiles.md).
+
+## Phase 8 hybrid environments
+
+- `internal/endpoint` is pure. It parses references, formats addresses by protocol and classifies destination networks.
+- `internal/service` stores remote environments and endpoints. Its overlay turns a saved configuration, the applied profile and the selected environment into effective services. This is the only place where a mode changes an address. The resolver, planner, health manager and Connections view all read the result.
+- `internal/environment` accepts service references through a lookup, next to secrets. It still performs no input or output.
+- `internal/health` checks remote endpoints with the existing scheduler and probes. A dialer verifies each resolved address against the approval before connecting.
+- `internal/orchestrator` treats a remote service as a checked target without outgoing startup links. A local process whose service becomes remote is retired after its consumers have restarted.
+
+Migration 007 adds `remote_environments`, `remote_endpoints`, a remote environment per profile and stable keys for services and endpoints. Existing services receive keys derived from their names. Availability is never stored.
+
+Routes are listed in [remote environments](remote-environments.md#api) and [endpoint resolution](service-endpoint-resolution.md#api).

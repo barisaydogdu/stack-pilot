@@ -117,6 +117,8 @@ details.flow-card {
   color: #d39833;
 }
 .flow-unknown,
+.flow-unchecked,
+.flow-preserved,
 .flow-disabled {
   color: var(--muted);
 }

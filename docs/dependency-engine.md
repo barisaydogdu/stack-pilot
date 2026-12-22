@@ -59,3 +59,7 @@ Use an empty target_endpoint_id for Running. The timeout range is 100–600000 m
 ## Containers
 
 A container can be the target of any relationship. Running requires a running container and, when Docker Health Check is selected, a healthy one. Ready requires the endpoint check. `auto_start` on the edge takes effect only if the container is Managed with Automatic startup on. Otherwise the consumer waits for someone to start the container, up to the startup timeout. A missing container fails immediately.
+
+## Remote services
+
+A remote service can be the target of any relationship. Saved links do not change with the mode. While a service is remote, its own outgoing links are not followed, so local services behind it are not started for it. Required links wait for an availability check, also when their condition is Running. The endpoint is matched by key, and the primary endpoint is used if a link names none. See [remote boundaries](hybrid-development.md#remote-dependency-boundaries).

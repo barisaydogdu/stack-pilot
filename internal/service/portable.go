@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"os"
+	"slices"
 
+	"stackpilot/internal/endpoint"
 	"stackpilot/internal/environment"
 	"stackpilot/internal/filesystem"
 	"stackpilot/internal/secrets"
@@ -53,6 +55,18 @@ func (c Configuration) Scope(profileID, service string) []environment.Variable {
 
 type placeholder struct{ vault }
 
+func saved(_ Service, ep Endpoint) (Endpoint, bool) { return ep, true }
+
+// Service reports unknown names. Missing environments and approvals are
+// expected right after an import.
+func (p placeholder) Service(ref endpoint.Reference) (string, *environment.Problem) {
+	text, problem := p.vault.Service(ref)
+	if problem != nil && !slices.Contains([]string{"unknown_service", "unknown_endpoint", "ambiguous_endpoint", "unsupported_field"}, problem.Code) {
+		return "placeholder", nil
+	}
+	return text, problem
+}
+
 func (placeholder) Secret(string) (string, error) { return "placeholder", nil }
 
 // Structure resolves configured variables without reading project files or
@@ -72,7 +86,7 @@ func Structure(c Configuration, s Service) []environment.Problem {
 			environment.Layer{Source: environment.Profile, Values: environment.Values(p.Variables)},
 			environment.Layer{Source: environment.ProfileService, Values: environment.Values(p.Service(s.ID).Variables)})
 	}
-	return environment.Resolve(layers, placeholder{vault{refs: c.Secrets}}).Problems
+	return environment.Resolve(layers, placeholder{vault{Resolver: Resolver{c, saved}, ctx: context.Background(), refs: c.Secrets}}).Problems
 }
 
 // Added finishes an import after its transaction has committed.

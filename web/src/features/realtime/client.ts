@@ -80,7 +80,7 @@ export function useRealtime(scope: string) {
         refresh = undefined;
         if (active && active !== "*")
           // A new execution also changes which values await a restart.
-          for (const key of ["runtime", "environment"])
+          for (const key of ["runtime", "environment", "remote"])
             void client.invalidateQueries({ queryKey: [key, active] });
       }, 100);
     }
@@ -162,6 +162,12 @@ export function useRealtime(scope: string) {
           void client.invalidateQueries({
             queryKey: ["services", e.workspace_id],
           });
+      }
+      if (e.type === "health.changed")
+        void client.invalidateQueries({ queryKey: ["remote", e.workspace_id] });
+      if (e.type.startsWith("remote.")) {
+        invalidateConfiguration(e.workspace_id);
+        synchronize();
       }
       if (e.type.startsWith("docker.")) {
         // Ports and names resolve on the server, so reread both views.

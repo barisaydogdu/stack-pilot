@@ -42,9 +42,12 @@ Register existing containers of an optional local Docker Engine as services. Bin
 
 Resolve one [environment](docs/environment-management.md) per native launch from the allowed system environment, workspace variables, ordered environment files, service variables, profile variables, profile service overrides and runtime overrides. Explain the winning source, detect missing and circular values and keep secrets outside SQLite. [Development profiles](docs/development-profiles.md) select root services, override participation, mode, startup condition and variables, and switch through an impact preview that restarts only affected services. [Portable YAML](docs/workspace-configuration.md) recreates a workspace without secrets, approvals or container permissions.
 
-## Planned product, phases 8–12
+## Implemented in Phase 8
 
-- Phase 8 mixes local services with explicitly configured remote endpoints. It extends the existing resolver with service endpoint references. A relationship keeps its source, target endpoint, type and startup condition.
+A fourth execution mode, Remote, uses a service that runs elsewhere. [Remote environments](docs/remote-environments.md) hold several approved endpoints per service. Variables refer to services through [endpoint references](docs/service-endpoint-resolution.md) that follow the effective mode. [Profiles](docs/hybrid-development.md) select an environment and mix modes. Plans check required remote services, leave out local dependencies behind them and restart only consumers whose values changed. StackPilot sends no lifecycle command to a remote service, contacts only approved destinations and never falls back to another address.
+
+## Planned product, phases 9–12
+
 - Phase 9 visualizes the dependency model interactively.
 - Phase 10 adds resource, network port and Git monitoring.
 - Phase 11 adds a workspace scanner, explicit lifecycle commands and startup reports.

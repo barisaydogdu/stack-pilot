@@ -33,12 +33,17 @@ func reply(w http.ResponseWriter, status int, data any, err error) {
 	var used service.InUse
 	var container *docker.Error
 	var fields profile.Fields
+	var invalidFields service.Fields
 	var invalid *environment.Invalid
 	switch {
 	case errors.As(err, &fields):
 		httpapi.Error(w, 422, "profile_validation_failed", fields.Error(), fields)
 	case errors.As(err, &invalid):
 		httpapi.JSON(w, 422, map[string]any{"error": map[string]any{"code": "environment_invalid", "message": err.Error(), "problems": invalid.Problems}})
+	case errors.Is(err, service.ErrEnvironment), errors.Is(err, service.ErrEndpoint):
+		httpapi.Error(w, 404, "not_found", err.Error(), nil)
+	case errors.As(err, &invalidFields):
+		httpapi.Error(w, 422, "remote_validation_failed", "Check the remote configuration", invalidFields)
 	case errors.Is(err, profile.ErrMissing):
 		httpapi.Error(w, 404, "profile_not_found", err.Error(), nil)
 	case errors.Is(err, profile.ErrDuplicate):
@@ -141,6 +146,7 @@ func (m *Engine) Register(r chi.Router) {
 	r.Get(item+"dependents", m.config)
 	r.Post("/api/v1/health-checks/{id}/test", m.config)
 	m.registerProfiles(r)
+	m.registerRemote(r)
 }
 
 func (m *Engine) operation(w http.ResponseWriter, r *http.Request) {

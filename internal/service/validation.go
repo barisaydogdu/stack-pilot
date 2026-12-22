@@ -11,6 +11,7 @@ import (
 
 	"golang.org/x/text/cases"
 	"stackpilot/internal/command"
+	"stackpilot/internal/endpoint"
 	"stackpilot/internal/filesystem"
 )
 
@@ -41,7 +42,7 @@ var containerPort = regexp.MustCompile(`^[1-9][0-9]{0,4}/(tcp|udp|sctp)$`)
 
 func validateEndpoints(endpoints []Endpoint, docker bool, err Fields) {
 	primary := false
-	names := map[string]bool{}
+	names, keys := map[string]bool{}, map[string]bool{}
 	for i := range endpoints {
 		e := &endpoints[i]
 		e.Name = strings.TrimSpace(e.Name)
@@ -51,7 +52,11 @@ func validateEndpoints(endpoints []Endpoint, docker bool, err Fields) {
 			err[prefix+"name"] = "Use a unique endpoint name of 1–80 characters"
 		}
 		names[fold(e.Name)] = true
-		if !oneOf(e.Protocol, "http https grpc grpc_tls ws wss tcp udp amqp amqps postgresql redis kafka custom") {
+		if e.Key != "" && (!endpoint.ValidKey(e.Key) || keys[e.Key]) {
+			err[prefix+"key"] = "Use a unique key of lowercase letters, digits, dashes and underscores"
+		}
+		keys[e.Key] = true
+		if !oneOf(e.Protocol, "http https grpc grpc_tls ws wss tcp udp amqp amqps postgresql redis valkey kafka custom") {
 			err[prefix+"protocol"] = "Choose a supported protocol"
 		}
 		if !hostValid(e.Host) {
@@ -90,8 +95,8 @@ func (m *Manager) validate(c *Config, previous, previousMode string) error {
 		fields["project_type"] = "Select a project type"
 	}
 	docker := c.Mode == "docker" && previousMode == "docker"
-	if !oneOf(c.Mode, "local external") && !docker {
-		fields["execution_mode"] = "Choose Local or External. Register containers from Docker discovery"
+	if !oneOf(c.Mode, "local external remote") && !docker {
+		fields["execution_mode"] = "Choose Local, External or Remote. Register containers from Docker discovery"
 	}
 	if previousMode == "docker" && !docker {
 		fields["execution_mode"] = "Remove this container registration to use another mode"

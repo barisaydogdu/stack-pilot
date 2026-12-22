@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"stackpilot/internal/endpoint"
 	"stackpilot/internal/environment"
 	"stackpilot/internal/filesystem"
 	"stackpilot/internal/process"
@@ -40,10 +41,13 @@ type Settings struct {
 type Configuration struct {
 	Settings
 	Workspace string
-	Variables []environment.Variable
-	Secrets   []secrets.Reference
-	Profiles  []profile.Profile
-	Profile   *profile.Profile // nil for the base configuration
+	// Services are the saved records without an overlay.
+	Services     []Service
+	Environments []RemoteEnvironment
+	Variables    []environment.Variable
+	Secrets      []secrets.Reference
+	Profiles     []profile.Profile
+	Profile      *profile.Profile // nil for the base configuration
 }
 
 func settings(ctx context.Context, tx *sql.Tx, workspace string) (Settings, error) {
@@ -86,6 +90,12 @@ func LoadConfiguration(ctx context.Context, tx *sql.Tx, workspace, profileID str
 		return c, err
 	}
 	if c.Secrets, err = loadSecrets(ctx, tx, workspace); err != nil {
+		return c, err
+	}
+	if c.Environments, err = loadRemote(ctx, tx, workspace); err != nil {
+		return c, err
+	}
+	if c.Services, err = list(ctx, tx, workspace); err != nil {
 		return c, err
 	}
 	if c.Profiles, err = profile.List(ctx, tx, workspace, c.Variables); err != nil {
@@ -143,6 +153,9 @@ func (c Configuration) Digest(w io.Writer) {
 	if c.Profile != nil {
 		_ = e.Encode(c.Profile)
 	}
+	if env := c.Remote(); env != nil {
+		_ = e.Encode(env)
+	}
 }
 
 // Overlay applies the profile to a copy of the service. Persisted
@@ -152,9 +165,15 @@ func (c Configuration) Overlay(s Service) Service {
 		s.base = s.Mode
 	}
 	if c.Profile == nil {
+		if s.Mode == "remote" {
+			return c.remote(s)
+		}
 		return s
 	}
 	o := c.Profile.Service(s.ID)
+	if o.Mode != "" && o.Mode != "docker" && !(o.Mode == "local" && s.Docker != nil) {
+		s.Mode = o.Mode
+	}
 	switch o.Participation {
 	case profile.Root, profile.Available:
 		s.Enabled = true
@@ -162,13 +181,11 @@ func (c Configuration) Overlay(s Service) Service {
 		s.Enabled = false
 		s.Excluded = c.Profile.Name
 	}
-	switch o.Mode {
-	case "external":
-		s.Mode, s.Docker = "external", nil
-	case "local":
-		if s.Docker == nil {
-			s.Mode = "local"
-		}
+	if s.Mode == "remote" {
+		return c.remote(s)
+	}
+	if s.Mode == "external" {
+		s.Docker = nil
 	}
 	if len(o.Endpoints) > 0 {
 		s.Endpoints = slices.Clone(s.Endpoints)
@@ -214,10 +231,15 @@ func (o *overrides) set(id string, values map[string]string) {
 }
 
 type vault struct {
+	Resolver
 	ctx   context.Context
 	store *secrets.Store
 	refs  []secrets.Reference
 	fresh bool
+}
+
+func (v vault) Service(ref endpoint.Reference) (string, *environment.Problem) {
+	return v.Reference(v.ctx, ref)
 }
 
 func (v vault) Named(name string) (string, bool) {
@@ -304,7 +326,7 @@ func (m *Manager) Environment(ctx context.Context, c Configuration, s Service, d
 		runtime = m.overrides.get(s.ID)
 	}
 	layers = append(layers, environment.Layer{Source: environment.Runtime, Values: environment.HostValues(runtime)})
-	r := environment.Resolve(layers, vault{ctx, m.Secrets, c.Secrets, d.fresh})
+	r := environment.Resolve(layers, vault{m.Resolver(c), ctx, m.Secrets, c.Secrets, d.fresh})
 	r.AddFiles(reports)
 	return r
 }
@@ -408,6 +430,13 @@ func (m *Manager) FinishApplied(ctx context.Context, workspace, id, state string
 	return err
 }
 
+// RestoreApplied returns to the previous profile after a transition that
+// changed nothing. The selection stays with the user.
+func (m *Manager) RestoreApplied(ctx context.Context, workspace, id, previous, state string) error {
+	_, err := m.db.ExecContext(ctx, "UPDATE workspace_settings SET applied_profile_id=nullif(?,''),applied_state=? WHERE workspace_id=? AND ifnull(applied_profile_id,'')=?", previous, state, workspace, id)
+	return err
+}
+
 func insertSecret(ctx context.Context, tx *sql.Tx, r *secrets.Reference) error {
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	if r.ID == "" {
@@ -454,6 +483,14 @@ func copyConfiguration(ctx context.Context, tx *sql.Tx, source, target string, i
 		if err = environment.Replace(ctx, tx, environment.Owner{Workspace: target, Service: remap(s.ID)}, nil, translate(c.scope("", s.ID))); err != nil {
 			return err
 		}
+	}
+	for _, env := range c.Environments {
+		// Like command approval, outbound access needs a new decision.
+		old := env.ID
+		if err = copyEnvironment(ctx, tx, &env, target, remap, false); err != nil {
+			return err
+		}
+		ids[old] = env.ID
 	}
 	selected := ""
 	for _, p := range c.Profiles {

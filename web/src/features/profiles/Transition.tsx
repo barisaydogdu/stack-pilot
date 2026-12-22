@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowRight } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import { Problems, shown } from "../environment/ServiceEnvironment";
+import { Skipped } from "../orchestration/Operations";
 import { Modal } from "../services/common";
 import { command } from "../services/model";
 import { runtime } from "../services/runtime";
@@ -18,14 +19,16 @@ import {
 import "../orchestration/flow.css";
 import "../services/services.css";
 import "../environment/environment.css";
+import "../remote/remote.css";
 
 const groups: Record<Group, string> = {
   conflicts: "Conflicts",
-  stop: "Stop",
-  start: "Start",
-  restart: "Restart",
-  keep: "Keep running",
-  external: "External",
+  start: "Will start locally",
+  restart: "Will restart",
+  stop: "Will stop",
+  keep: "Already running",
+  remote: "Using remote services",
+  external: "External services",
 };
 export const verbs: Record<Action, string> = {
   apply: "Apply Profile",
@@ -114,6 +117,33 @@ export function Transition({
       setBusy(false);
     }
   }
+  const containers = new Set(
+    data?.steps
+      .filter((s) => s.execution_mode === "docker")
+      .map((s) => s.service_id),
+  );
+  const sections = t
+    ? (Object.keys(groups) as Group[]).flatMap((g) =>
+        g !== "start"
+          ? [{ key: g as string, label: groups[g], items: t[g] }]
+          : [
+              {
+                key: "start",
+                label: groups.start,
+                items: t.start.filter((i) => !containers.has(i.service_id)),
+              },
+              {
+                key: "containers",
+                label: "Will start Docker containers",
+                items: t.start.filter((i) => containers.has(i.service_id)),
+              },
+            ],
+      )
+    : [];
+  const [before, after] = [
+    t?.from_remote_environment,
+    t?.to_remote_environment,
+  ];
   const empty = t && !t.stop.length && !t.start.length && !t.restart.length;
   return (
     <Modal
@@ -130,6 +160,18 @@ export function Transition({
             <strong>{t.to_name}</strong>
           </div>
         )}
+        {(before || after) && action !== "stop" && (
+          <p className="environment-banner" aria-label="Remote environment">
+            Remote environment
+            {before !== after && (
+              <>
+                <span>{before ?? "None"}</span>
+                <ArrowRight size={14} />
+              </>
+            )}
+            <strong>{after ?? "None"}</strong>
+          </p>
+        )}
         {!data && !error && <p role="status">Resolving changes…</p>}
         {error && (
           <p className="red" role="alert">
@@ -139,20 +181,23 @@ export function Transition({
         {empty && <p>No process needs to start, stop or restart.</p>}
         {t && (
           <div className="transition-groups">
-            {(Object.keys(groups) as Group[])
-              .filter((g) => t[g].length)
+            {sections
+              .filter((g) => g.items.length)
               .map((g) => (
                 <section
-                  key={g}
-                  className={"group-" + g}
-                  aria-label={groups[g]}
+                  key={g.key}
+                  className={"group-" + g.key}
+                  aria-label={g.label}
                 >
                   <strong>
-                    {groups[g]} · {t[g].length}
+                    {g.label} · {g.items.length}
                   </strong>
-                  {t[g].map((i) => (
+                  {g.items.map((i) => (
                     <div key={i.service_id}>
                       {i.name}
+                      {i.endpoint && (
+                        <code className="block">{i.endpoint}</code>
+                      )}
                       {(i.reason || !!i.changed_keys?.length) && (
                         <small className="block">
                           {[i.reason, i.changed_keys?.join(", ")]
@@ -166,6 +211,7 @@ export function Transition({
               ))}
           </div>
         )}
+        <Skipped items={data?.skipped} />
         {(kept || manual) && action !== "restart" && (
           <label className="sp-check">
             <input
@@ -190,7 +236,14 @@ export function Transition({
           ) : null,
         )}
         {action !== "stop" &&
-          data?.services.map((s) => <Changes key={s.service_id} item={s} />)}
+          data?.services.some((s) => s.changes.some((c) => c.changed)) && (
+            <section aria-label="Environment changes">
+              <strong>Environment changes</strong>
+              {data.services.map((s) => (
+                <Changes key={s.service_id} item={s} />
+              ))}
+            </section>
+          )}
         {action !== "stop" && data && (
           <details>
             <summary>Effective configuration</summary>

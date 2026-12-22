@@ -5,6 +5,7 @@ package environment
 import (
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -80,6 +81,13 @@ func LooksSensitive(key, value string) bool {
 		}
 	}
 	return sensitiveName.MatchString(key) && !harmless.MatchString(literal)
+}
+
+// Frontend build tools copy variables with these prefixes into public code.
+var clientPrefixes = []string{"VITE_", "VUE_APP_", "NEXT_PUBLIC_", "REACT_APP_", "NUXT_PUBLIC_"}
+
+func ClientExposed(key string) bool {
+	return slices.ContainsFunc(clientPrefixes, func(p string) bool { return strings.HasPrefix(key, p) })
 }
 
 // visible lists host variables that developers commonly need to inspect. All

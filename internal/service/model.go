@@ -17,7 +17,9 @@ type Fields map[string]string
 func (Fields) Error() string { return "Service validation failed" }
 
 type Endpoint struct {
-	ID       string `json:"id,omitempty"`
+	ID string `json:"id,omitempty"`
+	// Key names the endpoint in references and matches remote endpoints.
+	Key      string `json:"key"`
 	Name     string `json:"name"`
 	Protocol string `json:"protocol"`
 	Host     string `json:"host"`
@@ -26,6 +28,8 @@ type Endpoint struct {
 	Primary  bool   `json:"is_primary"`
 	// Container links a Docker endpoint such as 5432/tcp to its live host port.
 	Container string `json:"container_port,omitempty"`
+	// Remote is set only on endpoints of an overlaid remote service.
+	Remote Remote `json:"-"`
 }
 
 type Reference struct {
@@ -70,6 +74,8 @@ func (c *DockerConfig) Managed() bool { return c.Management == "managed" }
 
 type Service struct {
 	Config
+	// Key is derived once and never follows a rename.
+	Key              string        `json:"key"`
 	Docker           *DockerConfig `json:"docker,omitempty"`
 	Trusted          bool          `json:"trusted"`
 	ID               string        `json:"id"`
@@ -99,6 +105,8 @@ type Changes struct {
 	BrowserURL       *string         `json:"browser_url"`
 	Tags             *[]string       `json:"tags"`
 	Enabled          *bool           `json:"enabled"`
+	// Remote endpoints can be added together with a new service.
+	Remote *[]RemoteInput `json:"remote_endpoints"`
 }
 
 func (c Changes) apply(s *Config) {

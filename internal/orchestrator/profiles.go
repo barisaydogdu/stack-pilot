@@ -15,6 +15,7 @@ import (
 	"stackpilot/internal/dependency"
 	"stackpilot/internal/environment"
 	"stackpilot/internal/events"
+	"stackpilot/internal/health"
 	"stackpilot/internal/httpapi"
 	"stackpilot/internal/profile"
 	"stackpilot/internal/service"
@@ -30,25 +31,39 @@ func (r Request) applies() bool {
 // overlay adjusts saved links to the modes and conditions of a profile.
 func overlay(s Snapshot, c service.Configuration) Snapshot {
 	s.config, s.conflicts = c, map[string]string{}
+	s.Checks = maps.Clone(s.Checks)
 	items := make([]service.Service, 0, len(s.IDs))
 	nodes := map[string]service.Service{}
 	for _, id := range s.IDs {
 		n := c.Overlay(s.Nodes[id])
 		nodes[id] = n
 		items = append(items, n)
+		if n.Mode == "remote" {
+			for _, ep := range s.Nodes[id].Endpoints {
+				delete(s.Checks, ep.ID)
+			}
+			for _, ep := range c.Remote().Of(id) {
+				if check, ok := health.RemoteCheck(ep); ok {
+					s.Checks[ep.ID] = check
+				}
+			}
+			if problem := c.RemoteProblem(n); problem != "" {
+				s.conflicts[id] = problem
+			}
+		}
 	}
+	s.full = dependency.Overlay(items, s.Edges)
 	h := sha256.New()
 	fmt.Fprintln(h, s.Revision)
 	c.Digest(h)
 	s.Revision = fmt.Sprintf("%x", h.Sum(nil))
-	if c.Profile == nil {
-		s.Graph = dependency.Overlay(items, s.Edges)
-		return s
-	}
 	edges := []dependency.Edge{}
 	index := map[[3]string]int{}
 	for _, d := range s.Edges {
 		target, source := nodes[d.Target], s.Nodes[d.Source].Name
+		if nodes[d.Source].Mode == "remote" {
+			continue // What a remote service needs is not our concern.
+		}
 		if d.Enabled && d.Kind != "informational" {
 			if d.Kind == "optional" && target.Excluded != "" {
 				d.Enabled = false
@@ -59,7 +74,9 @@ func overlay(s Snapshot, c service.Configuration) Snapshot {
 			if condition == "" {
 				condition = d.Condition
 			}
-			if condition == "ready" && d.Condition == "running" {
+			if target.Mode == "remote" {
+				d, condition = remoteGate(s, target, source, d, condition)
+			} else if condition == "ready" && d.Condition == "running" {
 				d.Endpoint = checked(s, target)
 				if d.Endpoint == "" {
 					s.conflicts[d.Target] = target.Name + " needs an enabled health check before " + source + " can wait for Ready"
@@ -73,7 +90,7 @@ func overlay(s Snapshot, c service.Configuration) Snapshot {
 				if d.Condition == "running" {
 					s.conflicts[d.Target] = source + " waits for the process of " + target.Name + ", which this profile runs externally. Choose the Ready condition and configure a health check"
 				}
-			} else if target.Mode == "local" && target.BaseMode() == "external" {
+			} else if target.Mode == "local" && target.BaseMode() != "local" {
 				d.Auto = true
 			}
 		}
@@ -161,24 +178,30 @@ func (m *Engine) inspect(ctx context.Context, s Snapshot, r Request) (map[string
 }
 
 type Item struct {
-	ID     string   `json:"service_id"`
-	Name   string   `json:"name"`
-	Reason string   `json:"reason,omitempty"`
-	Keys   []string `json:"changed_keys,omitempty"`
+	ID     string `json:"service_id"`
+	Name   string `json:"name"`
+	Reason string `json:"reason,omitempty"`
+	// Address of a remote service.
+	Endpoint string   `json:"endpoint,omitempty"`
+	Keys     []string `json:"changed_keys,omitempty"`
 }
 
 // Transition groups the impact of a profile action.
 type Transition struct {
-	From      string `json:"from_profile_id"`
-	FromName  string `json:"from_name"`
-	To        string `json:"to_profile_id"`
-	ToName    string `json:"to_name"`
-	Start     []Item `json:"start"`
-	Stop      []Item `json:"stop"`
-	Restart   []Item `json:"restart"`
-	Keep      []Item `json:"keep"`
-	External  []Item `json:"external"`
-	Conflicts []Item `json:"conflicts"`
+	From     string `json:"from_profile_id"`
+	FromName string `json:"from_name"`
+	To       string `json:"to_profile_id"`
+	ToName   string `json:"to_name"`
+	Start    []Item `json:"start"`
+	Stop     []Item `json:"stop"`
+	Restart  []Item `json:"restart"`
+	Keep     []Item `json:"keep"`
+	External []Item `json:"external"`
+	Remote   []Item `json:"remote"`
+	// Remote environments before and after the transition.
+	FromEnvironment string `json:"from_remote_environment,omitempty"`
+	ToEnvironment   string `json:"to_remote_environment,omitempty"`
+	Conflicts       []Item `json:"conflicts"`
 }
 
 const baseName = "Base workspace"
@@ -205,7 +228,7 @@ func profilePlan(s Snapshot, r Request, v view) (Plan, error) {
 	c := s.config
 	r.IDs = nil
 	t := &Transition{From: c.Applied, FromName: profileName(c, c.Applied), To: r.Profile, ToName: profileName(c, r.Profile),
-		Start: []Item{}, Stop: []Item{}, Restart: []Item{}, Keep: []Item{}, External: []Item{}, Conflicts: []Item{}}
+		Start: []Item{}, Stop: []Item{}, Restart: []Item{}, Keep: []Item{}, External: []Item{}, Remote: []Item{}, Conflicts: []Item{}}
 	h := sha256.New()
 	fmt.Fprintln(h, s.Revision, c.Applied, r.Manual)
 	for _, id := range s.IDs {
@@ -263,6 +286,7 @@ func profilePlan(s Snapshot, r Request, v view) (Plan, error) {
 				started = only(started, v.restart)
 			}
 			p.Steps, p.Warnings, p.Excluded = started.Steps, append(p.Warnings, started.Warnings...), started.Excluded
+			p.Environment, p.Skipped = started.Environment, started.Skipped
 		}
 		if c.Profile == nil {
 			for _, id := range s.IDs {
@@ -317,10 +341,22 @@ func profilePlan(s Snapshot, r Request, v view) (Plan, error) {
 		st := &p.Steps[i]
 		if explicit[st.ID] {
 			st.Intent = "handoff"
+			if st.Mode == "remote" {
+				st.Intent = "retire"
+			}
 			delete(explicit, st.ID)
 		}
-		if st.Intent == "handoff" || st.Intent == "restart" {
+		switch st.Intent {
+		case "handoff", "restart":
 			impact(&p, s, v, st.ID, affected)
+		case "retire":
+			// Consumers switch first. Only one that keeps running with a local
+			// address of its own can still be affected.
+			for _, d := range s.In[st.ID] {
+				if !affected[d.Source] && v.runtime[d.Source].Active() {
+					p.Warnings = append(p.Warnings, s.Nodes[d.Source].Name+" keeps running and may still use the local address of "+st.Name)
+				}
+			}
 		}
 	}
 	for id := range explicit {
@@ -343,6 +379,7 @@ func profilePlan(s Snapshot, r Request, v view) (Plan, error) {
 	}
 	p.Revision = revision
 	summarize(s, &p, t, v, stop, reasons)
+	t.ToEnvironment, t.FromEnvironment = p.Environment, fromEnvironment(c)
 	p.Transition = t
 	return p, nil
 }
@@ -394,8 +431,10 @@ func summarize(s Snapshot, p *Plan, t *Transition, v view, stop map[string]bool,
 			t.Restart = append(t.Restart, item)
 		case "reuse":
 			t.Keep = append(t.Keep, item)
-		case "stop", "handoff":
-			if v.drift[st.ID].Mode {
+		case "stop", "handoff", "retire":
+			if s.Nodes[st.ID].Mode == "remote" {
+				item.Reason = "Changes to Remote. The local process stops after its consumers have switched"
+			} else if v.drift[st.ID].Mode {
 				item.Reason = "Changes to " + mode(s.Nodes[st.ID].Mode) + ". Start it yourself afterwards"
 			}
 			item.Keys = nil
@@ -403,6 +442,8 @@ func summarize(s Snapshot, p *Plan, t *Transition, v view, stop map[string]bool,
 		}
 		if s.Nodes[st.ID].Mode == "external" {
 			t.External = append(t.External, Item{ID: st.ID, Name: st.Name, Reason: "Managed outside StackPilot"})
+		} else if s.Nodes[st.ID].Mode == "remote" {
+			t.Remote = append(t.Remote, remoteItem(s, st))
 		} else if st.Intent == "check" {
 			t.Keep = append(t.Keep, Item{ID: st.ID, Name: st.Name, Reason: "Observed only"})
 		}
@@ -420,7 +461,7 @@ func summarize(s Snapshot, p *Plan, t *Transition, v view, stop map[string]bool,
 }
 
 func mode(m string) string {
-	return map[string]string{"external": "External", "docker": "Docker", "local": "Local"}[m]
+	return map[string]string{"external": "External", "docker": "Docker", "local": "Local", "remote": "Remote"}[m]
 }
 
 // settle records the outcome of a profile action.
@@ -429,6 +470,14 @@ func (q *scheduler) settle() {
 		return
 	}
 	state, kind := "applied", "profile.applied"
+	if t := q.op.Transition; q.held && t != nil && t.From != t.To && !slices.ContainsFunc(q.op.Steps, func(s Step) bool { return s.Attempts > 0 }) {
+		// Remote validation failed before anything changed.
+		if err := q.services.RestoreApplied(context.WithoutCancel(q.ctx), q.op.Workspace, t.To, t.From, q.Snapshot.config.State); err == nil {
+			q.op.Warnings = append(q.op.Warnings, t.FromName+" stays applied. No running service was changed")
+			q.hub.Publish(events.Identity{Workspace: q.op.Workspace}, "profile.application.failed", map[string]string{"profile_id": t.To, "operation_id": q.op.ID, "state": "unchanged"}, 256)
+			return
+		}
+	}
 	if !strings.HasPrefix(q.op.State, "completed") {
 		state, kind = "partial", "profile.application.failed"
 	}
@@ -454,6 +503,7 @@ type Effective struct {
 	Problem       string                   `json:"problem,omitempty"`
 	Environment   *environment.Resolution  `json:"environment,omitempty"`
 	Changes       []environment.Difference `json:"changes"`
+	Endpoints     []service.Resolved       `json:"endpoints"`
 }
 
 type profilePreview struct {
@@ -486,6 +536,10 @@ func (m *Engine) previewProfile(ctx context.Context, w string, r Request) (any, 
 		n := target.Nodes[id]
 		e := Effective{ID: id, Name: n.Name, BaseMode: n.BaseMode(), Mode: n.Mode, Participation: target.config.Profile.Service(id).Participation,
 			Executable: n.Executable, Arguments: n.Arguments, Directory: n.Directory, Problem: problems[id], Changes: []environment.Difference{}}
+		e.Endpoints, _ = m.services.Resolver(target.config).All(ctx, id)
+		if e.Problem == "" {
+			e.Problem = target.conflicts[id]
+		}
 		e.Dependency = involved[id] && e.Participation != profile.Root
 		if n.Mode == "local" {
 			d := m.services.Drift(ctx, target.config, n)

@@ -194,6 +194,24 @@ export default function ImportWorkspace({ close }: { close: () => void }) {
                 )}
               </details>
             ))}
+            {report.remote_endpoints?.length > 0 && (
+              <section className="flow-card" aria-label="Remote endpoints">
+                <strong>Remote endpoints</strong>
+                <p>
+                  StackPilot contacts none of them until you review and approve
+                  them under Remote Environments.
+                </p>
+                {report.remote_endpoints.map((e) => (
+                  <div key={e.environment + e.service + e.name}>
+                    {e.service} · {e.environment} · {e.name}
+                    <code className="block">
+                      {e.protocol} {e.host}:{e.port}
+                      {e.placeholder && " · Placeholder, enter the real host"}
+                    </code>
+                  </div>
+                ))}
+              </section>
+            )}
             {report.profiles.length > 0 && (
               <p>Profiles: {report.profiles.map((p) => p.name).join(", ")}</p>
             )}

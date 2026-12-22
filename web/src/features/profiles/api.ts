@@ -10,7 +10,7 @@ import type {
   Resolution,
   Variable,
 } from "../environment/api";
-import type { Edge } from "../orchestration/useFlow";
+import type { Edge, Item } from "../orchestration/useFlow";
 import { useConnection } from "../realtime/client";
 import type { Service } from "../services/model";
 
@@ -30,6 +30,7 @@ export type Profile = {
   icon: string;
   color: string;
   is_default: boolean;
+  remote_environment_id: string;
   services: Override[];
   variables: Variable[];
 };
@@ -45,24 +46,25 @@ export type ProfileList = {
   applied_state: "" | "applying" | "applied" | "partial";
   profiles: Summary[];
 };
-export type Item = {
-  service_id: string;
-  name: string;
-  reason?: string;
-  changed_keys?: string[];
-};
 export type Group =
-  "stop" | "start" | "restart" | "keep" | "external" | "conflicts";
+  "stop" | "start" | "restart" | "keep" | "external" | "remote" | "conflicts";
 export type Preview = {
   revision: string;
   warnings: string[] | null;
   steps: {
     service_id: string;
     name: string;
+    execution_mode: string;
     review?: Service;
     configuration?: Problem[];
   }[];
-  transition: Record<Group, Item[]> & { from_name: string; to_name: string };
+  skipped?: Item[] | null;
+  transition: Record<Group, Item[]> & {
+    from_name: string;
+    to_name: string;
+    from_remote_environment?: string;
+    to_remote_environment?: string;
+  };
   services: {
     service_id: string;
     name: string;
@@ -70,6 +72,7 @@ export type Preview = {
     execution_mode: string;
     participation: Participation;
     dependency: boolean;
+    problem?: string;
     environment?: Resolution;
     changes: Difference[];
   }[];
@@ -151,7 +154,7 @@ export function useProfileRefresh(id: string) {
   const client = useQueryClient();
   return () =>
     Promise.all(
-      ["profiles", "environment", "runtime", "flow"].map((key) =>
+      ["profiles", "environment", "runtime", "flow", "remote"].map((key) =>
         client.invalidateQueries({ queryKey: [key, id] }),
       ),
     );
@@ -183,6 +186,7 @@ export function resolve(
     if (expanded.has(id)) continue;
     expanded.add(id);
     included.add(id);
+    if (mode(id) === "remote") continue;
     for (const e of edges) {
       if (
         e.source_service_id !== id ||
@@ -201,7 +205,11 @@ export function resolve(
       included.add(next);
       const to = mode(next);
       const base = services.find((s) => s.id === next)?.execution_mode;
-      if (to !== "external" && (e.auto_start || base === "external"))
+      // A remote service runs elsewhere together with its own dependencies.
+      if (
+        !["external", "remote"].includes(to) &&
+        (e.auto_start || ["external", "remote"].includes(base ?? ""))
+      )
         queue.push(next);
     }
   }

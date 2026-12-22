@@ -17,6 +17,17 @@ export type Report = {
     container?: { name: string; image: string };
     needs?: "directory" | "container";
   }[];
+  remote_endpoints: {
+    environment: string;
+    service: string;
+    name: string;
+    protocol: string;
+    host: string;
+    port: number;
+    network_access: string;
+    auth_type?: string;
+    placeholder: boolean;
+  }[];
   profiles: { name: string; roots: string[]; excluded: string[] }[];
   secrets: string[];
   missing: { path: string; message: string }[];

@@ -31,7 +31,7 @@ func (m *Manager) status(s Service, details bool) process.Status {
 		return m.docker.Status(s.target())
 	}
 	c := s.launchConfig()
-	if _, _, live := m.runtime.Launched(s.ID); live && s.Mode == "external" {
+	if _, _, live := m.runtime.Launched(s.ID); live && (s.Mode == "external" || s.Mode == "remote") {
 		// A profile changed the mode while StackPilot still owns the process.
 		c.Mode = "local"
 		r := m.runtime.Status(c, details)
@@ -238,7 +238,7 @@ func (m *Manager) RegisterContainer(ctx context.Context, workspace string, r Reg
 	if err = m.validate(&s.Config, "", "docker"); err != nil {
 		return Service{}, err
 	}
-	created, err := m.insert(ctx, s, nil)
+	created, err := m.insert(ctx, s, nil, nil)
 	if err == nil {
 		_ = m.docker.Sync(context.WithoutCancel(ctx), created.target())
 		m.resolve(&created)
@@ -273,7 +273,7 @@ func (m *Manager) modify(ctx context.Context, id string, change func(*Service) e
 	if err = change(&s); err != nil {
 		return Service{}, err
 	}
-	return m.persist(ctx, tx, s, false, nil)
+	return m.persist(ctx, tx, s, false, nil, nil)
 }
 
 func (m *Manager) Permit(ctx context.Context, id string, p Permissions) (Service, error) {

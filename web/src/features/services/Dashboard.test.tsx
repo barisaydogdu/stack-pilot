@@ -1,6 +1,7 @@
 import { runtime, uptime, type Runtime } from "./runtime";
 import { beforeEach, describe, it, expect, vi } from "vitest";
 import { render, screen, within, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import userEvent from "@testing-library/user-event";
 import { QueryClientProvider, QueryClient } from "@tanstack/react-query";
 import { ActionsContext } from "../workspaces/actions";
@@ -84,11 +85,17 @@ function setup(adding = false) {
     defaultOptions: { queries: { retry: false } },
   });
   render(
-    <QueryClientProvider client={client}>
-      <ActionsContext.Provider value={{ show: vi.fn(), notify }}>
-        <Dashboard workspace={workspace} adding={adding} setAdding={vi.fn()} />
-      </ActionsContext.Provider>
-    </QueryClientProvider>,
+    <MemoryRouter>
+      <QueryClientProvider client={client}>
+        <ActionsContext.Provider value={{ show: vi.fn(), notify }}>
+          <Dashboard
+            workspace={workspace}
+            adding={adding}
+            setAdding={vi.fn()}
+          />
+        </ActionsContext.Provider>
+      </QueryClientProvider>
+    </MemoryRouter>,
   );
   return userEvent.setup();
 }

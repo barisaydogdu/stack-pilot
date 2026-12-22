@@ -59,3 +59,9 @@ Plans include `preserved`, a list of `service_id`, `name` and `reason` for conta
 Stops run first, dependents before their dependencies. A stopped or restarted service that something else needs is protected by the same survivor rules as **Stop with Unused Dependencies**. Failures end the affected branch only. The workspace keeps the state `partial` until a retry succeeds.
 
 A service with a blocking environment problem fails its own step and the consumers that require it.
+
+## Remote services in a plan
+
+A remote step only checks. Its state is satisfied, failed or unchecked, and it is never started, stopped or restarted. **Start All**, **Stop All** and **Restart All** leave remote services out. A plan lists them under **Using remote services** and lists local services that are not needed under **Excluded local dependencies**.
+
+When a profile changes a running service to Remote, its step checks the remote endpoint, lets consumers restart with the new address and then stops the local process. If the check fails, the process and its consumers stay as they are. See [what a switch does](hybrid-development.md#what-a-switch-does).

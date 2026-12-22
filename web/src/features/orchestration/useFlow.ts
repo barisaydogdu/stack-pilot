@@ -4,6 +4,7 @@ import { request } from "../../services/api";
 import { listen, useConnection } from "../realtime/client";
 import { runtime, type Controls } from "../services/runtime";
 import type { Service } from "../services/model";
+import { effective, useConnections } from "../remote/api";
 import { useActions } from "../workspaces/actions";
 
 export type Edge = {
@@ -51,6 +52,13 @@ type Graph = {
   dependencies: Edge[];
   revision: string;
 };
+export type Item = {
+  service_id: string;
+  name: string;
+  reason?: string;
+  endpoint?: string;
+  changed_keys?: string[];
+};
 type Step = {
   service_id: string;
   name: string;
@@ -69,7 +77,7 @@ type Step = {
   started_at_ms: number;
   completed_at_ms: number;
 };
-type Plan = {
+export type Plan = {
   preserved?: { service_id: string; name: string; reason: string }[];
   action: string;
   service_ids: string[];
@@ -78,6 +86,8 @@ type Plan = {
   excluded: string[] | null;
   warnings: string[] | null;
   transition?: { to_name: string };
+  remote_environment?: string;
+  skipped?: Item[] | null;
 };
 export type Operation = Plan & {
   operation_id: string;
@@ -133,6 +143,8 @@ export function useWorkspaceFlow(
           "dependency.changed",
           "health.configuration.changed",
           "service.configuration.changed",
+          "remote.environment.updated",
+          "remote.endpoint.updated",
           "profile.applied",
           "profile.application.failed",
           "subscribed",
@@ -155,6 +167,7 @@ export function useWorkspaceFlow(
       clearTimeout(timer);
     };
   }, [id, client]);
+  const { data: connections } = useConnections(id, items.length > 0);
   const edges = graph.data?.dependencies ?? [];
   const checks = graph.data?.checks ?? {};
   const [plan, setPlan] = useState<Plan>();
@@ -170,8 +183,33 @@ export function useWorkspaceFlow(
     edges.filter((d) => d.source_service_id === key);
   const incoming = (key: string) =>
     edges.filter((d) => d.target_service_id === key);
+  // The target of a link with the applied profile on top.
+  const view = (key: string) => {
+    const n = items.find((i) => i.id === key);
+    return (
+      n &&
+      effective(
+        n,
+        connections?.find((c) => c.service_id === key),
+      )
+    );
+  };
+  function remote(d: Edge) {
+    const n = view(d.target_service_id);
+    if (n?.execution_mode !== "remote") return "";
+    const own = items
+      .find((i) => i.id === n.id)
+      ?.endpoints.find((e) => e.id === d.target_endpoint_id);
+    const list = connections?.find((c) => c.service_id === n.id)?.endpoints;
+    const e = own
+      ? list?.find((e) => e.endpoint_key === own.key)
+      : list && (list.find((e) => e.is_primary) ?? list[0]);
+    return e?.check?.availability ?? "missing";
+  }
   function ready(d: Edge) {
-    const n = items.find((i) => i.id === d.target_service_id);
+    const seen = remote(d);
+    if (seen) return seen === "available";
+    const n = view(d.target_service_id);
     const r = n && controls.byId.get(n.id);
     return (
       n?.enabled &&
@@ -186,22 +224,33 @@ export function useWorkspaceFlow(
       (e) => e.enabled && e.relationship_type !== "informational",
     );
     const good = links.filter(ready).length;
+    const open = links.filter((d) => remote(d) === "unchecked").length;
     const native = controls.byId.get(n.id)?.container?.health;
     const states = n.endpoints.flatMap((e) => health[e.id!]?.state ?? []);
+    const shown = view(n.id)?.availability;
     return {
-      health:
-        ["unhealthy", "checking", "unknown", "healthy", "disabled"].find((x) =>
-          states.includes(x),
-        ) ??
-        // Docker's own health is not a StackPilot readiness check.
-        (["healthy", "unhealthy"].includes(native ?? "")
-          ? "docker " + native
-          : "unknown"),
-      dependencies: links.length
-        ? good + "/" + links.length + " ready"
-        : "None",
+      health: shown
+        ? shown === "available"
+          ? "healthy"
+          : ["unchecked", "unknown", "checking", "not_approved"].includes(shown)
+            ? shown.replace("_", " ")
+            : "unhealthy"
+        : (["unhealthy", "checking", "unknown", "healthy", "disabled"].find(
+            (x) => states.includes(x),
+          ) ??
+          // Docker's own health is not a StackPilot readiness check.
+          (["healthy", "unhealthy"].includes(native ?? "")
+            ? "docker " + native
+            : "unknown")),
+      dependencies: !links.length
+        ? "None"
+        : shown
+          ? // Local dependencies do not serve a remote service.
+            "Not used"
+          : good + "/" + links.length + " ready",
       degraded:
-        good < links.length && controls.byId.get(n.id)?.state === "running",
+        good + open < links.length &&
+        controls.byId.get(n.id)?.state === "running",
     };
   }
   async function refresh() {
@@ -269,6 +318,7 @@ export function useWorkspaceFlow(
   }
   return {
     items,
+    view,
     controls,
     edges,
     checks,

@@ -39,6 +39,8 @@ func Validate(list, previous []Variable, secrets map[string]bool) error {
 	for _, v := range previous {
 		if v.Value != nil {
 			saved[v.Key] = *v.Value
+		} else {
+			saved[v.Key] = "secret:" + v.Secret
 		}
 	}
 	seen := map[string]bool{}
@@ -63,6 +65,10 @@ func Validate(list, previous []Variable, secrets map[string]bool) error {
 		seen[v.Key] = true
 		if utf8.RuneCountInString(v.Description) > 500 {
 			fields[at+"description"] = "Use at most 500 characters"
+		}
+		confidential := v.Type == Secret && saved[v.Key] != "secret:"+v.Secret || v.Type == Interpolated && v.Value != nil && strings.Contains(*v.Value, "${secret.") && saved[v.Key] != *v.Value
+		if confidential && ClientExposed(v.Key) && !v.Reviewed {
+			fields[at+"value"] = "Browsers can read this variable. Keep secrets in server-side services"
 		}
 		switch v.Type {
 		case Secret:
