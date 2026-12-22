@@ -10,10 +10,10 @@ Each checkbox is a phase acceptance gate. Future items describe planned behavior
 - [x] **6. Existing Docker containers** — Discover and register existing local containers, control explicitly managed ones, combine them with native services in one plan, protect shared and pre-existing containers, and integrate ports, Docker health, events and logs. StackPilot still runs without Docker. Verified with a fake engine behind the real SDK. The opt-in test against a real engine has not been run. See [progress](PROGRESS.md) and [Docker integration](docs/docker-integration.md).
 - [x] **7. Environments and development profiles** — Manage workspace, service and profile variables, ordered environment files, interpolation and secret references with one documented precedence. Create profiles that select root services, override configuration and switch with an impact preview. Restart only affected services. Round-trip portable YAML without secrets or command approval.
 - [x] **8. Hybrid local and remote execution** — Combine local services with approved remote endpoints of named environments. Resolve service endpoint references inside the existing environment resolver, check remote availability, exclude local dependencies behind remote services and restart only affected consumers. Verified with local fixtures that stand in for remote applications. See [progress](PROGRESS.md) and [hybrid development](docs/hybrid-development.md).
-- [ ] **9. Architecture view** — Navigate an interactive graph distinguishing communication, startup gates, endpoint selection and optional links.
-- [ ] **10. Monitoring** — Inspect CPU, memory, uptime, processes, network port usage and Git repository information against real local state.
-- [ ] **11. Workspace scanner and lifecycle** — Scan workspaces for projects, run explicit lifecycle commands and report startup results.
-- [ ] **12. CLI and distribution** — Verify CLI behavior, an executable with embedded frontend, Linux packages, CI, documentation and an open-source release.
+- [x] **9. Full resource, port and Git monitoring** — Measure host, native service and container resources with bounded history and warnings, compare local ports with endpoints before a start, and inspect Git repositories read-only against real local state.
+- [ ] **10. Interactive architecture graph** — Navigate an interactive graph distinguishing communication, startup gates, endpoint selection and optional links.
+- [ ] **11. Workspace scanner, lifecycle commands and startup reports** — Scan workspaces for projects, run explicit lifecycle commands and report startup results.
+- [ ] **12. CLI, Linux distribution and open-source release** — Verify CLI behavior, an executable with embedded frontend, Linux packages, CI, documentation and an open-source release.
 
 ## Removed from the active roadmap
 

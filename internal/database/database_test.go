@@ -15,7 +15,7 @@ func TestInitializationAndMigration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for query, want := range map[string]int{"PRAGMA foreign_keys": 1, "PRAGMA busy_timeout": 5000, "SELECT count(*) FROM schema_migrations": 7, "SELECT count(*) FROM workspaces": 0} {
+		for query, want := range map[string]int{"PRAGMA foreign_keys": 1, "PRAGMA busy_timeout": 5000, "SELECT count(*) FROM schema_migrations": 8, "SELECT count(*) FROM workspaces": 0} {
 			var n int
 			if err = db.QueryRowContext(t.Context(), query).Scan(&n); err != nil || n != want {
 				t.Fatalf("%s got %d, %v", query, n, err)

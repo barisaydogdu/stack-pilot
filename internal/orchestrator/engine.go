@@ -13,6 +13,7 @@ import (
 
 	"stackpilot/internal/events"
 	"stackpilot/internal/health"
+	"stackpilot/internal/ports"
 	"stackpilot/internal/process"
 	"stackpilot/internal/service"
 )
@@ -43,6 +44,9 @@ type claim struct {
 }
 
 type Engine struct {
+	// Ports reports bindings that starting services may not get. The result is
+	// advice, because only the application's own bind is authoritative.
+	Ports    func(ctx context.Context, starting []service.Service, leaving map[string]bool) map[string][]ports.Conflict
 	services *service.Manager
 	hub      *events.Hub
 	health   *health.Manager
@@ -207,6 +211,27 @@ func (m *Engine) manual(n service.Service, action string) (func(string), error) 
 	}, nil
 }
 
+// checkPorts compares starting services with the sockets of this moment.
+// Services that the same plan stops first do not count as occupants.
+func (m *Engine) checkPorts(ctx context.Context, s Snapshot, p *Plan) {
+	if m.Ports == nil {
+		return
+	}
+	starting, leaving := []service.Service{}, map[string]bool{}
+	for _, step := range p.Steps {
+		switch step.Intent {
+		case "start", "restart":
+			starting = append(starting, s.Nodes[step.ID])
+		case "stop", "retire", "handoff":
+			leaving[step.ID] = true
+		}
+	}
+	found := m.Ports(ctx, starting, leaving)
+	for i := range p.Steps {
+		p.Steps[i].Ports = found[p.Steps[i].ID]
+	}
+}
+
 func (m *Engine) preview(ctx context.Context, w string, r Request, execute bool) (any, error) {
 	id := service.Active
 	if r.profile() {
@@ -242,6 +267,10 @@ func (m *Engine) preview(ctx context.Context, w string, r Request, execute bool)
 		return nil, err
 	}
 	if !execute {
+		// Socket inspection can take a while, so it runs without the lock.
+		m.mu.Unlock()
+		m.checkPorts(ctx, s, &p)
+		m.mu.Lock()
 		return p, nil
 	}
 	a := &active{members: map[string]bool{}, exclusive: map[string]bool{}, workspace: w, whole: r.profile()}

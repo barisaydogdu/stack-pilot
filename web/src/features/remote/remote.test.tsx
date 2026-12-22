@@ -196,6 +196,8 @@ const scope = {
 };
 function fallback(path: string): unknown {
   if (path.endsWith("/services")) return [order, inventory, shop];
+  if (path.endsWith("/metrics")) return { services: [] };
+  if (path.endsWith("/git")) return { repositories: [] };
   if (path.endsWith("/remote-environments"))
     return {
       environments,

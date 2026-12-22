@@ -142,7 +142,7 @@ The composition root attaches an orchestrator to the authenticated Chi router an
 - [Probe matrix](health-checks.md) covers process gates, HTTP, TCP, gRPC, WebSocket, PostgreSQL, Redis, Valkey and RabbitMQ. A worker can use Running without a health check.
 - [Real-time events](realtime-events.md) covers cache invalidation and reconnect. The dashboard uses the existing log dock and service drawer.
 
-An interactive graph remains a future phase.
+An interactive graph is planned for Phase 10.
 
 ## Phase 6 containers
 
@@ -182,3 +182,18 @@ See [environment management](environment-management.md) and [development profile
 Migration 007 adds `remote_environments`, `remote_endpoints`, a remote environment per profile and stable keys for services and endpoints. Existing services receive keys derived from their names. Availability is never stored.
 
 Routes are listed in [remote environments](remote-environments.md#api) and [endpoint resolution](service-endpoint-resolution.md#api).
+
+## Phase 9 monitoring
+
+Four read-only packages were added. They start no service, signal no process and hold no second Docker connection or process registry.
+
+- `internal/procfs` parses the `/proc` files that resource and port monitoring share.
+- `internal/monitoring` owns settings, history, thresholds and all sampling loops. Each loop runs its work to completion before it waits, so slow samples never overlap. A shared catalog caches effective services and is refreshed by events.
+- `internal/ports` joins sockets, owners, containers and endpoints in one pure assessment. The orchestrator asks it for conflicts while it builds a preview, outside its own lock.
+- `internal/git` runs a fixed set of Git commands with a controlled environment.
+
+The process manager exposes the leader PID, its start time and execution identity as an immutable copy. The Docker manager samples statistics on its existing client. Closing the monitor cancels all loops and waits for them before the event hub closes.
+
+Migration 008 adds `monitoring_settings`. Measurements, ports, repository states and diffs are never stored.
+
+See [resources](resource-monitoring.md), [ports](port-monitoring.md) and [Git](git-monitoring.md). The resource guide lists the contracts for the Phase 10 graph.

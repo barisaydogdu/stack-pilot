@@ -1,0 +1,122 @@
+.sp-modal.wide-drawer {
+  width: min(680px, 94vw);
+}
+.sp-modal.diff-modal {
+  width: min(1200px, 95vw);
+  max-width: none;
+  max-height: 92vh;
+}
+.git-state {
+  font-weight: 540;
+}
+.git-file {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 6px;
+  text-align: left;
+  min-width: 0;
+}
+.git-file:hover {
+  background: var(--hover);
+}
+.git-change {
+  flex: none;
+  width: 82px;
+  font-size: 12px;
+  color: var(--secondary);
+}
+.git-change:is(.added, .untracked),
+.diff-modal .added:is(b) {
+  color: var(--success);
+}
+.git-change:is(.deleted, .conflict),
+.diff-modal .removed:is(b) {
+  color: var(--error);
+}
+.git-entry {
+  border-bottom: 1px solid var(--border);
+  padding: 4px 0;
+}
+.git-entry > button:not(.git-file) {
+  display: grid;
+  width: 100%;
+  text-align: left;
+  padding: 7px 8px;
+  border-radius: 6px;
+}
+.git-entry > button:hover {
+  background: var(--hover);
+}
+.diff {
+  overflow: auto;
+  max-height: 64vh;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+}
+.diff .hunk {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 5px 8px;
+  text-align: left;
+  color: var(--secondary);
+  background: var(--raised);
+  font:
+    12px "JetBrains Mono Variable",
+    monospace;
+}
+.diff table {
+  table-layout: auto;
+  width: max-content;
+  min-width: 100%;
+}
+.diff table td {
+  width: auto;
+  height: 20px;
+  padding: 0 8px;
+  border: 0;
+  text-align: left;
+}
+.diff table td:last-child {
+  width: 100%;
+}
+.diff table td.line {
+  color: var(--muted);
+  text-align: right;
+  user-select: none;
+  font:
+    11px "JetBrains Mono Variable",
+    monospace;
+}
+.diff table td.sign {
+  padding: 0 2px;
+  user-select: none;
+  color: var(--text);
+}
+.diff code {
+  white-space: pre;
+  color: var(--text);
+  font-size: 12px;
+}
+.diff tbody tr,
+.diff tbody tr:hover {
+  cursor: text;
+  background: none;
+}
+.diff tbody tr.added {
+  background: color-mix(in srgb, var(--success) 15%, transparent);
+}
+.diff tbody tr.removed {
+  background: color-mix(in srgb, var(--error) 15%, transparent);
+}
+.diff tbody tr.note {
+  opacity: 0.7;
+}
+.diff tbody tr.match code {
+  background: color-mix(in srgb, #e5a850 45%, transparent);
+}

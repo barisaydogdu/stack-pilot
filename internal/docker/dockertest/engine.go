@@ -40,6 +40,9 @@ type Container struct {
 	Env              []string
 	// Serve opens real loopback listeners while the container runs.
 	Serve bool
+	// CPU is a percentage of one core. Memory excludes the reclaimable Cache.
+	CPU                        float64
+	Memory, Cache, MemoryLimit uint64
 	// FailStart is returned by the daemon instead of starting.
 	FailStart string
 	// HealthyAfter turns a starting health check healthy.
@@ -359,6 +362,8 @@ func (e *Engine) serve(w http.ResponseWriter, r *http.Request) {
 	switch r.Method + " " + action {
 	case "GET json":
 		reply(w, 200, c.inspect())
+	case "GET stats":
+		reply(w, 200, c.stats())
 	case "POST start":
 		if c.State == "running" {
 			w.WriteHeader(304)
@@ -391,6 +396,29 @@ func (e *Engine) serve(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(204)
 	default:
 		fail(w, 404, "page not found")
+	}
+}
+
+// stats answers like a daemon on cgroup v2. A stopped container reports no
+// counters.
+func (c *Container) stats() map[string]any {
+	now := time.Now()
+	if c.State != "running" {
+		return map[string]any{"read": "0001-01-01T00:00:00Z", "cpu_stats": map[string]any{}, "memory_stats": map[string]any{}}
+	}
+	up := now.Sub(c.started)
+	limit := c.MemoryLimit
+	if limit == 0 {
+		limit = 1 << 62
+	}
+	seconds := uint64(up.Milliseconds())
+	return map[string]any{
+		"read":         now.Format(time.RFC3339Nano),
+		"cpu_stats":    map[string]any{"cpu_usage": map[string]any{"total_usage": uint64(float64(up) * c.CPU / 100)}, "online_cpus": 4},
+		"memory_stats": map[string]any{"usage": c.Memory + c.Cache, "limit": limit, "stats": map[string]uint64{"inactive_file": c.Cache}},
+		"networks":     map[string]any{"eth0": map[string]uint64{"rx_bytes": seconds, "tx_bytes": 2 * seconds}},
+		"blkio_stats":  map[string]any{"io_service_bytes_recursive": []map[string]any{{"op": "read", "value": seconds}, {"op": "write", "value": 3 * seconds}}},
+		"pids_stats":   map[string]any{"current": 3},
 	}
 }
 

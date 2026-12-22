@@ -109,12 +109,23 @@ The workspace dashboard streams live runtime state and a resizable log dock. Ope
 
 History survives reloads and service restarts in memory until eviction, metadata removal or backend shutdown. Default limits are 5,000 entries and 5 MiB per service, 100 MiB overall and 64 KiB per line. Masking is best effort. Check private data before sharing. See [log settings, filters and exports](docs/log-management.md), [reconnection and backpressure](docs/realtime-events.md) and the [WebSocket protocol](docs/websocket-protocol.md).
 
+## Monitor resources, ports and Git
+
+Open **Monitoring**, **Ports** or **Git** in the sidebar for all workspaces, or the tabs of one workspace.
+
+- [Resources](docs/resource-monitoring.md) show CPU, memory, disk and container network use with up to one hour of history. Child processes count for their service.
+- [Ports](docs/port-monitoring.md) show who uses a port and warn about conflicts in the startup preview. StackPilot can suggest a free port.
+- [Git](docs/git-monitoring.md) shows branches, changes, commits, stashes and diffs. StackPilot only reads repositories and never fetches.
+
+Intervals and warning limits are in **Settings**. Monitoring needs no elevated permissions and never stops a service.
+
 ## Code map
 
 - `internal/process` owns Linux process groups. `internal/logstream` frames, sanitizes and retains output. `internal/events` orders publications and manages subscriber queues.
 - `internal/environment`, `internal/secrets`, `internal/profile` and `internal/portable` resolve launch environments, keep secret values, store profiles and convert YAML.
 - `internal/endpoint` formats service addresses and classifies network destinations. `internal/service` stores remote environments and resolves effective endpoints.
 - `internal/docker` owns the optional Docker connection, container state, events and log readers.
+- `internal/procfs`, `internal/monitoring`, `internal/ports` and `internal/git` read local resources, sockets and repositories.
 - `cmd/stackpilot` handles signals and starts `internal/app`.
 - `internal/config`, `internal/database` and `migrations` manage local storage.
 - `internal/server`, `internal/httpapi`, `internal/workspace` and `internal/service` implement the [API](docs/architecture.md). The filesystem, discovery and command packages handle local configuration input.

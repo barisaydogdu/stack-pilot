@@ -124,3 +124,7 @@ Responses contain an approved subset: ID, name, image, state, health, ports, res
 - Log lines written while Docker is unreachable are limited to what Docker still returns on reconnect.
 - Restart All skips containers. Select a managed container explicitly to restart it.
 - See [progress](../PROGRESS.md) for what was tested against a fake engine only.
+
+## Phase 9 statistics
+
+[Monitoring](resource-monitoring.md) requests one statistics record per running registered container and interval on the shared connection. At most four requests run at a time. No stream stays open and nothing about the container changes. A container that several services use is requested once. While Docker is unreachable, values are unavailable and other services stay measured.

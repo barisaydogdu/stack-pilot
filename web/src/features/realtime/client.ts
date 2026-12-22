@@ -1,6 +1,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { Runtime } from "../services/runtime";
+import type { Host, Overview, WorkspaceUsage } from "../monitoring/api";
 
 export type Envelope<T = unknown> = {
   type: string;
@@ -163,6 +164,35 @@ export function useRealtime(scope: string) {
             queryKey: ["services", e.workspace_id],
           });
       }
+      if (e.type === "monitoring.workspace.updated") {
+        const next = e.data as WorkspaceUsage;
+        client.setQueryData<WorkspaceUsage>(
+          ["metrics", "workspace", next.workspace_id],
+          (old) => old && { ...old, ...next },
+        );
+        client.setQueryData<Overview>(
+          ["metrics", "all"],
+          (old) =>
+            old && {
+              ...old,
+              workspaces: old.workspaces.map((w) =>
+                w.workspace_id === next.workspace_id ? next : w,
+              ),
+            },
+        );
+      }
+      if (e.type === "monitoring.host.updated")
+        client.setQueryData<Overview>(
+          ["metrics", "all"],
+          (old) => old && { ...old, host: e.data as Host },
+        );
+      if (e.type.startsWith("monitoring.threshold."))
+        void client.invalidateQueries({ queryKey: ["metrics"] });
+      if (e.type === "ports.changed" || e.type.startsWith("port.conflict."))
+        void client.invalidateQueries({ queryKey: ["ports"] });
+      if (e.type.startsWith("git."))
+        for (const key of ["git", "git-item"])
+          void client.invalidateQueries({ queryKey: [key] });
       if (e.type === "health.changed")
         void client.invalidateQueries({ queryKey: ["remote", e.workspace_id] });
       if (e.type.startsWith("remote.")) {

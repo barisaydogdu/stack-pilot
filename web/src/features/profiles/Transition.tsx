@@ -1,3 +1,5 @@
+import { ConflictNote } from "../ports/Resolve";
+import "../monitoring/monitoring.css";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -234,6 +236,9 @@ export function Transition({
               <Problems items={s.configuration} />
             </div>
           ) : null,
+        )}
+        {data?.steps.map((s) =>
+          s.port_conflicts?.map((c) => <ConflictNote key={c.id} item={c} />),
         )}
         {action !== "stop" &&
           data?.services.some((s) => s.changes.some((c) => c.changed)) && (

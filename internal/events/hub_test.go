@@ -90,3 +90,43 @@ func BenchmarkDistribution(b *testing.B) {
 		}
 	}
 }
+
+func TestSamplesCoalesce(t *testing.T) {
+	h := New()
+	workspace := h.Subscribe(t.Context(), Filter{Workspace: "x", Types: map[string]bool{"monitoring.host.updated": true, "monitoring.workspace.updated": true, "service.status.changed": true}})
+	unnamed := h.Subscribe(t.Context(), Filter{Workspace: "x"})
+	if !h.Wanted(Identity{}, "monitoring.host.updated") || h.Wanted(Identity{Workspace: "y"}, "git.status.changed") {
+		t.Fatal("wrong demand")
+	}
+	h.Publish(Identity{}, "monitoring.host.updated", 1, 10)
+	h.Publish(Identity{Workspace: "x"}, "monitoring.workspace.updated", 1, 10)
+	h.Publish(Identity{Workspace: "x"}, "service.status.changed", 1, 10)
+	h.Publish(Identity{Workspace: "y"}, "monitoring.workspace.updated", 1, 10)
+	h.Publish(Identity{Workspace: "x"}, "monitoring.workspace.updated", 2, 10)
+	got, dropped, resync := workspace.Drain()
+	if len(got) != 3 || got[0].Type != "monitoring.host.updated" || got[1].Type != "service.status.changed" || got[2].Data != 2 || dropped != 0 || resync {
+		t.Fatalf("%v", got)
+	}
+	if workspace.bytes != 0 || len(workspace.per) != 0 {
+		t.Fatal("wrong accounting", workspace.bytes, workspace.per)
+	}
+	if got, _, _ = unnamed.Drain(); len(got) != 2 {
+		t.Fatalf("a host-wide event reached a subscriber that did not name it: %v", got)
+	}
+	// Samples never use the space of lifecycle events.
+	for range 5000 {
+		h.Publish(Identity{}, "monitoring.host.updated", nil, 1000)
+	}
+	h.Publish(Identity{Workspace: "x"}, "service.status.changed", 3, 10)
+	last := []*Event{}
+	for workspace.n > 0 {
+		batch, _, lost := workspace.Drain()
+		if lost {
+			t.Fatal("samples forced a resynchronization")
+		}
+		last = append(last, batch...)
+	}
+	if last[len(last)-1].Data != 3 {
+		t.Fatal("lost lifecycle event")
+	}
+}

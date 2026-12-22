@@ -87,3 +87,18 @@
 - Stop following startup links at a remote service. Its dependencies belong to its own environment.
 - Restart consumers before the replaced local process stops, so they do not lose their dependency during a switch.
 - Monitor remote endpoints only while something local uses them. Constant checks would burden shared systems without benefit.
+
+## Phase 9
+
+- Read `/proc` directly instead of adding a metrics library. The needed files are few, and one scan can serve every service.
+- Attribute processes by session and ancestry. A process name or port cannot prove which service started a process.
+- Express service CPU per core and label it. A share of the host alone hides one busy thread on a large computer.
+- Keep history in memory with a fixed budget. Continuous writes would wear storage for data that loses its value within an hour.
+- Report missing values instead of zero. A zero would claim a measurement.
+- Warn about port conflicts instead of blocking. The owner can exit before the start, and socket options can allow both.
+- Never offer to stop the owner of a port. It can be unrelated work.
+- Use the installed Git instead of a library. It understands worktrees, filters, configuration and large repositories exactly like the developer's own commands.
+- Treat repository configuration as untrusted input. Opening a page must not run a program that a cloned repository names.
+- Accept identities instead of paths and revisions in Git requests. A list of issued values needs no option or path parsing.
+- Use Recharts for history charts. It supports React 19 and stays in the monitoring chunk that loads on demand.
+- Let the dashboard table scroll sideways in narrow windows. The new CPU, Memory, Branch and Git Changes columns stand before the static ones, and row actions stay pinned. Column visibility is now kept in the browser.

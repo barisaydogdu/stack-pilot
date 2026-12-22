@@ -21,8 +21,9 @@ async function inspect(page: Page, stage: string) {
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
     ).toBe(true);
+    // The service table scrolls sideways. Its row actions stay pinned.
     const clipped = await page
-      .locator("button:visible")
+      .locator("button:visible:not(.service-table thead button)")
       .evaluateAll((elements) =>
         elements
           .filter(

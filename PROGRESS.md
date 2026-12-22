@@ -1,6 +1,6 @@
 # Project progress
 
-Phase 8 is implemented as of 2026-12-22. StackPilot 0.8.0 runs locally on Linux. Docker behavior is verified with a fake engine only, because no Docker Engine was available. The system keyring integration was not exercised against a real keyring. Remote services are verified with local fixtures only. Phase 9 remains planned.
+Phase 9 is implemented as of 2026-12-22. StackPilot 0.9.0 runs locally on Linux. Docker behavior, including statistics, is verified with a fake engine only, because no Docker Engine was available. The system keyring integration was not exercised against a real keyring. Remote services are verified with local fixtures only. Phase 10, the interactive architecture graph, remains planned.
 
 ## Delivered
 
@@ -22,6 +22,72 @@ Phase 8 is implemented as of 2026-12-22. StackPilot 0.8.0 runs locally on Linux.
 - Phase 7 adds [environment management](docs/environment-management.md), [development profiles](docs/development-profiles.md) and [portable configuration](docs/workspace-configuration.md). Migration 006 stores variables, secret references and profiles. The [roadmap](ROADMAP.md) was revised.
 
 - Phase 8 adds [hybrid development](docs/hybrid-development.md) with [remote environments](docs/remote-environments.md) and [endpoint references](docs/service-endpoint-resolution.md). Migration 007 stores environments, endpoints and reference keys.
+
+- Phase 9 adds [resource](docs/resource-monitoring.md), [port](docs/port-monitoring.md) and [Git](docs/git-monitoring.md) monitoring. Migration 008 stores the settings. Measurements stay in memory.
+
+## Phase 9 acceptance
+
+- [x] Previous application functionality is preserved.
+- [x] Actual host resource metrics are displayed.
+- [x] Native service CPU usage is measured.
+- [x] Native service memory usage is measured.
+- [x] Child process metrics are aggregated.
+- [x] Process identity changes are handled.
+- [x] Docker statistics are supported, verified with the fake engine.
+- [x] Shared physical resources are deduplicated.
+- [x] Unsupported measurements display N/A.
+- [x] Historical charts display actual measurements.
+- [x] Metric retention is bounded.
+- [x] Threshold warnings work.
+- [x] TCP listeners are detected.
+- [x] UDP bindings are detected.
+- [x] IPv4 and IPv6 are supported.
+- [x] Port ownership is displayed where permitted.
+- [x] Docker published ports are displayed, verified with the fake engine.
+- [x] Port conflicts are reported.
+- [x] Alternative port suggestions work.
+- [x] Remote endpoints do not create false local conflicts.
+- [x] Git repositories are detected.
+- [x] Shared repository inspection is deduplicated.
+- [x] Current branches are displayed.
+- [x] Latest commits are displayed.
+- [x] Working tree changes are detected.
+- [x] Staged files are detected.
+- [x] Untracked files are detected.
+- [x] Merge conflicts are detected.
+- [x] Ahead and behind counts use local tracking references.
+- [x] Stash information is displayed.
+- [x] Read-only differences can be inspected.
+- [x] Git credentials are sanitized.
+- [x] No automatic Git modifications occur.
+- [x] Existing WebSocket infrastructure is reused.
+- [x] Monitoring does not block process lifecycle operations.
+- [x] Backend tests pass.
+- [x] Race detector passes for tested scenarios.
+- [x] Frontend tests pass.
+- [x] Production build succeeds.
+- [x] Performance measurements are documented.
+- [x] Documentation reflects the updated roadmap.
+- [x] Phase 10 has not been implemented prematurely.
+
+## Phase 9 verification
+
+Starting commit 798172e on origin/development, Linux amd64, Go 1.27.5, Git 2.53, Node.js 24 and installed Chrome.
+
+| Check | Result |
+| --- | --- |
+| go test ./... and go vet ./... | Passed. |
+| go test -race -count=1 ./... | All packages passed with no race reported. A temporary wrapper called the installed cc1, assembler and linker, and detected a deliberate race first. The run used the `netgo` and `osusergo` tags, because the wrapper cannot compile the C parts of those two standard packages. |
+| Vitest, ESLint, TypeScript | 72 tests passed. Lint and strict types are clean. |
+| make build | Passed. Vite warns that a chunk exceeds 500 kB. The chart library is a separate chunk. |
+| Chrome | All 14 scenarios passed in one final run. Earlier runs failed on the clipped-button check described below and while the source was edited during a run. |
+| Performance | Measured with 5, 10, 25 and 50 real processes. See [resource monitoring](docs/resource-monitoring.md#performance). |
+
+The monitoring browser scenario starts real Node processes, one with a child. It reads their measurements, resolves a controlled port conflict while the unrelated listener keeps running, detects changed, staged, untracked and conflicting files in temporary repositories, opens diffs and confirms that `.env` content never appears. The existing check for clipped buttons no longer counts column headers of the service table, because fourteen columns scroll sideways at 1366 pixels. It still covers the pinned row actions. Pages were captured at 1366×768, 1440×900 and 1920×1080 in both themes, and a sample of the images was reviewed.
+
+Browser review found defects that were fixed in this phase: overlapping buttons in two toolbars, new dashboard columns that were only reachable by scrolling, a clipped time label and Node processes that were all named MainThread.
+
+Not verified: a real Docker Engine, Linux distributions other than Ubuntu 26.04, a computer without Git outside of tests, a history filled for a full hour and very large repositories. Disk writes in the browser scenario are zero, because its files are on `tmpfs`.
 
 ## Phase 8 acceptance
 
@@ -58,7 +124,7 @@ Phase 8 is implemented as of 2026-12-22. StackPilot 0.8.0 runs locally on Linux.
 - [x] Frontend tests pass.
 - [x] Production build succeeds.
 - [x] Documentation is updated.
-- [x] Phase 9 has not been implemented prematurely.
+- [x] The following phase has not been implemented prematurely.
 
 ## Phase 8 verification
 
@@ -283,4 +349,4 @@ Project detection is bounded and heuristic. Discovery never executes Make or pac
 
 Linux foreground commands are supported. Escaped groups, hard backend crashes, kernel tasks stuck in I/O and arbitrary secrets in application output remain limitations. No guarantee is made for other distributions, browsers, detached daemons or unusual process supervisors. A running command has no readiness guarantee.
 
-The next milestone is [Phase 7](ROADMAP.md), IDE and debugger workflows. Compose lifecycle, image management and container creation are optional future enhancements.
+The next milestone is Phase 10 in the [roadmap](ROADMAP.md), the interactive architecture graph. Compose lifecycle, image management and container creation are optional future enhancements.

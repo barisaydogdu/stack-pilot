@@ -9,6 +9,7 @@ import (
 	"stackpilot/internal/dependency"
 	"stackpilot/internal/environment"
 	"stackpilot/internal/health"
+	"stackpilot/internal/ports"
 	"stackpilot/internal/process"
 	"stackpilot/internal/service"
 )
@@ -48,11 +49,13 @@ type Step struct {
 	Problem  string            `json:"problem,omitempty"`
 	// Configuration explains an environment problem without any value.
 	Configuration []environment.Problem `json:"configuration,omitempty"`
-	State         string                `json:"state"`
-	Message       string                `json:"message,omitempty"`
-	Started       int64                 `json:"started_at_ms"`
-	Finished      int64                 `json:"completed_at_ms"`
-	Attempts      int                   `json:"attempts"`
+	// Ports lists possible bind conflicts. They never block the start.
+	Ports    []ports.Conflict `json:"port_conflicts,omitempty"`
+	State    string           `json:"state"`
+	Message  string           `json:"message,omitempty"`
+	Started  int64            `json:"started_at_ms"`
+	Finished int64            `json:"completed_at_ms"`
+	Attempts int              `json:"attempts"`
 }
 
 type Plan struct {

@@ -12,8 +12,8 @@ import {
   RuntimeBar,
   Review,
 } from "./RuntimeControls";
-import { useNavigate } from "react-router-dom";
-import { useState, lazy, Suspense } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
+import { useEffect, useState, lazy, Suspense } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import {
@@ -38,7 +38,13 @@ import {
   status,
   type Action,
   type Run,
+  isTab,
 } from "./ServiceDetails";
+import { useStoredList } from "../../components/ui/table";
+import { bytes, percent, useWorkspaceMetrics } from "../monitoring/api";
+import { branchName, stateText, upstreamText, useGit } from "../git/api";
+import "../monitoring/monitoring.css";
+import "../git/git.css";
 import { Badge, Modal, Options } from "./common";
 import {
   categories,
@@ -71,8 +77,12 @@ const columns = {
   execution_mode: "Mode",
   runtime: "Runtime / Availability",
   health: "Health",
+  cpu: "CPU",
+  memory: "Memory",
   endpoints: "Effective Endpoint",
   dependencies: "Dependencies",
+  branch: "Branch",
+  changes: "Git Changes",
   uptime: "Uptime",
   category: "Category",
   project_type: "Project Type",
@@ -139,6 +149,26 @@ export function Dashboard({
     connections?.find((c) => c.service_id === key);
   const items = saved.map((s) => effective(s, connection(s.id)));
   const original = (s: Service) => saved.find((x) => x.id === s.id) ?? s;
+  const [hidden, hide] = useStoredList<Column>("service-columns", keys, [
+    "project_type",
+    "category",
+  ]);
+  const { data: resources } = useWorkspaceMetrics(
+    id,
+    saved.length > 0 && !(hidden.includes("cpu") && hidden.includes("memory")),
+  );
+  const usage = (s: Service) =>
+    resources?.services.find((u) => u.service_id === s.id);
+  const measured = (s: Service) => usage(s)?.measurement === "measured";
+  const { data: git } = useGit(
+    "workspaces/" + id + "/git",
+    saved.length > 0 &&
+      !(hidden.includes("branch") && hidden.includes("changes")),
+  );
+  const repository = (s: Service) =>
+    git?.repositories.find((r) =>
+      r.services.some((x) => x.service_id === s.id),
+    );
   const navigate = useNavigate();
   const [switching, stage] = useState<{ item: Service; mode: string }>();
   const [active, setActive] = useState<{ action: Action; item: Service }>();
@@ -158,7 +188,6 @@ export function Dashboard({
   const [execution, setMode] = useState("");
   const [group, setGroup] = useState(false);
   const [grid, setGrid] = useState(false);
-  const [hidden, hide] = useState<Column[]>(["project_type", "category"]);
   const [sort, setSort] = useState<Column>("name");
   const [desc, reverse] = useState(false);
   const visible = keys.filter((k) => !hidden.includes(k));
@@ -226,15 +255,7 @@ export function Dashboard({
       return;
     }
     mutate.reset();
-    if (
-      action === "connections" ||
-      action === "health" ||
-      action === "environment" ||
-      action === "dependencies" ||
-      action === "view" ||
-      action === "edit" ||
-      action === "remove"
-    ) {
+    if (isTab(action) || action === "edit" || action === "remove") {
       setActive({ action, item });
       return;
     }
@@ -260,6 +281,16 @@ export function Dashboard({
       notify(e instanceof Error ? e.message : "Unable to update service");
     }
   };
+  // Other pages link to one tab of a service.
+  const { state: link, pathname } = useLocation();
+  const target = (link as { service?: string; tab?: Action } | null) ?? {};
+  const linked = target.tab && items.find((s) => s.id === target.service);
+  useEffect(() => {
+    if (!linked) return;
+    setActive({ action: target.tab!, item: linked });
+    navigate(pathname, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linked?.id, target.tab]);
   const edit = active?.action === "edit" ? original(active.item) : undefined;
   async function save(config: Config) {
     await mutate.mutateAsync(() =>
@@ -306,6 +337,14 @@ export function Dashboard({
         return String(r?.pid ?? "");
       case "uptime":
         return String(r?.uptime_seconds ?? "");
+      case "cpu":
+        return (usage(s)?.cpu_percent ?? -1).toFixed(3);
+      case "memory":
+        return String(usage(s)?.memory_bytes ?? -1);
+      case "branch":
+        return repository(s) ? branchName(repository(s)!) : "";
+      case "changes":
+        return String(repository(s)?.counts.changed ?? -1);
       default:
         return s[sort];
     }
@@ -754,14 +793,66 @@ export function Dashboard({
                                     </select>
                                   ) : k === "endpoints" &&
                                     s.execution_mode !== "remote" ? (
-                                    <Effective
-                                      item={s}
-                                      address={
-                                        primary(
-                                          connection(s.id)?.endpoints ?? [],
-                                        )?.address
-                                      }
-                                    />
+                                    <button
+                                      className="flow-link"
+                                      aria-label={"Ports of " + s.name}
+                                      onClick={() => run("ports", s)}
+                                    >
+                                      <Effective
+                                        item={s}
+                                        address={
+                                          primary(
+                                            connection(s.id)?.endpoints ?? [],
+                                          )?.address
+                                        }
+                                      />
+                                    </button>
+                                  ) : k === "branch" || k === "changes" ? (
+                                    repository(s) ? (
+                                      <button
+                                        className={
+                                          k === "branch"
+                                            ? "flow-link"
+                                            : "git-state " +
+                                              repository(s)!.state
+                                        }
+                                        title={
+                                          k === "branch"
+                                            ? "Against locally known upstream: " +
+                                              upstreamText(repository(s)!)
+                                            : undefined
+                                        }
+                                        onClick={() => run("git", s)}
+                                      >
+                                        {k === "branch"
+                                          ? branchName(repository(s)!)
+                                          : repository(s)!.counts.changed ||
+                                            stateText(repository(s)!)}
+                                      </button>
+                                    ) : (
+                                      "—"
+                                    )
+                                  ) : k === "cpu" || k === "memory" ? (
+                                    measured(s) ? (
+                                      <button
+                                        className={
+                                          "mono" +
+                                          (usage(s)?.high_usage ? " red" : "")
+                                        }
+                                        title={
+                                          k === "cpu"
+                                            ? "100% is one core"
+                                            : undefined
+                                        }
+                                        onClick={() => run("monitoring", s)}
+                                      >
+                                        {k === "cpu"
+                                          ? percent(usage(s)?.cpu_percent)
+                                          : bytes(usage(s)?.memory_bytes)}
+                                      </button>
+                                    ) : (
+                                      "N/A"
+                                    )
                                   ) : k === "pid" ? (
                                     (controls.byId.get(s.id)?.pid ?? "—")
                                   ) : k === "uptime" ? (
@@ -823,25 +914,18 @@ export function Dashboard({
             )}
           </Suspense>
         )}
-        {active &&
-          [
-            "view",
-            "connections",
-            "environment",
-            "dependencies",
-            "health",
-          ].includes(active.action) && (
-            <Drawer
-              key={active.item.id + active.action}
-              initial={active.action}
-              controls={controls}
-              item={items.find((s) => s.id === active.item.id) ?? active.item}
-              saved={original(active.item)}
-              items={items}
-              run={run}
-              close={close}
-            />
-          )}
+        {active && isTab(active.action) && (
+          <Drawer
+            key={active.item.id + active.action}
+            initial={active.action}
+            controls={controls}
+            item={items.find((s) => s.id === active.item.id) ?? active.item}
+            saved={original(active.item)}
+            items={items}
+            run={run}
+            close={close}
+          />
+        )}
         {active?.action === "remove" && (
           <Modal
             title={"Remove " + active.item.name + " from this workspace?"}

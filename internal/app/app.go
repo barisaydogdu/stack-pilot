@@ -58,6 +58,7 @@ func Run(ctx context.Context, logger *slog.Logger) error {
 	workspaces.Forget = services.ForgetSecrets
 	srv := server.New(cfg.Port, logger, workspaces, services, roots, token)
 	defer srv.Engine.Close()
+	defer srv.Monitor.Close()
 	listener, err := net.Listen("tcp", srv.Addr)
 	if err != nil {
 		return fmt.Errorf("start API: %w", err)
@@ -76,6 +77,7 @@ func Run(ctx context.Context, logger *slog.Logger) error {
 	httpDone := make(chan error, 1)
 	go func() { httpDone <- srv.Shutdown(shutdown) }()
 	srv.Engine.Close()
+	srv.Monitor.Close()
 	cleanup := processes.Shutdown(shutdown)
 	// Containers outlive the backend. Only monitoring and log readers stop.
 	cleanup = errors.Join(cleanup, containers.Close(shutdown))

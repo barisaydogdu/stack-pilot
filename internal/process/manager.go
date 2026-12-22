@@ -83,6 +83,7 @@ type run struct {
 	cmd            *exec.Cmd
 	stdout, stderr *stream
 	stop, done     chan struct{}
+	start          uint64 // kernel start time of the leader, zero if unreadable
 }
 type entry struct {
 	config         Config
@@ -162,6 +163,30 @@ func (m *Manager) Launched(id string) (Config, string, bool) {
 		return e.config, e.status.Execution, true
 	}
 	return Config{}, "", false
+}
+
+// Live identifies one verified process group for read-only monitoring.
+type Live struct {
+	Service, Workspace, Name, Execution string
+	PID                                 int
+	// Start is the kernel start time of the leader. It was read before the
+	// leader could be reaped, so PID and Start never name another process.
+	Start uint64
+	Since time.Time
+}
+
+// Live lists running groups whose leader still exists. Observation never
+// changes ownership.
+func (m *Manager) Live() []Live {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	list := []Live{}
+	for _, e := range m.entries {
+		if e.current != nil && e.status.PID != nil && e.current.start > 0 {
+			list = append(list, Live{e.config.ID, e.config.Workspace, e.config.Name, e.status.Execution, *e.status.PID, e.current.start, *e.status.StartedAt})
+		}
+	}
+	return list
 }
 
 // Check inside the metadata write transaction. A later reservation must

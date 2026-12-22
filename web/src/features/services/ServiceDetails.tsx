@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { FlowActions } from "../orchestration/Operations";
 import { Checks } from "../orchestration/Checks";
 import { Dependencies } from "../orchestration/Dependencies";
@@ -46,6 +46,23 @@ import {
 import { addressOf, primary } from "../remote/api";
 import type { Column } from "./Dashboard";
 
+const ServiceMonitoring = lazy(() =>
+  import("../monitoring/ServiceMonitoring").then((m) => ({
+    default: m.ServiceMonitoring,
+  })),
+);
+const ProcessTree = lazy(() =>
+  import("../monitoring/ServiceMonitoring").then((m) => ({
+    default: m.ProcessTree,
+  })),
+);
+const ServicePorts = lazy(() =>
+  import("../ports/ServicePorts").then((m) => ({ default: m.ServicePorts })),
+);
+const ServiceGit = lazy(() =>
+  import("../git/RepositoryDrawer").then((m) => ({ default: m.ServiceGit })),
+);
+
 export type Action =
   | "environment"
   | "connections"
@@ -58,14 +75,36 @@ export type Action =
   | "edit"
   | "remove"
   | "duplicate"
-  | "toggle";
+  | "toggle"
+  | "monitoring"
+  | "processes"
+  | "ports"
+  | "git";
 const tabs = {
   view: "Details",
   connections: "Connections",
   environment: "Environment",
   dependencies: "Dependencies",
   health: "Health Checks",
+  monitoring: "Monitoring",
+  processes: "Processes",
+  ports: "Ports",
+  git: "Git",
 };
+export type Tab = keyof typeof tabs;
+export const isTab = (action: string): action is Tab => action in tabs;
+// Remote services have nothing to measure on this computer. Only StackPilot's
+// own processes have a process tree.
+const relevant = (s: Service, k: Tab) =>
+  k === "monitoring"
+    ? s.execution_mode === "local" || !!s.docker
+    : k === "processes"
+      ? s.execution_mode === "local" && !s.docker
+      : k === "ports"
+        ? s.execution_mode !== "remote"
+        : k === "git"
+          ? s.execution_mode !== "remote" && !s.docker && !!s.working_directory
+          : true;
 export type Run = (action: Action, item: Service) => void;
 export const status = (s: Service) =>
   s.directory_missing
@@ -293,18 +332,24 @@ export function Drawer({
 }) {
   const [tab, select] = useState(initial);
   return (
-    <Modal title="Service Details" kind="drawer" close={close}>
+    <Modal title="Service Details" kind="drawer wide-drawer" close={close}>
       <div className="sp-body">
         <div className="sp-row">
           <Badge item={s} />
           <h2>{s.name}</h2>
         </div>
         <div className="flow-tabs">
-          {(Object.keys(tabs) as (keyof typeof tabs)[]).map((k) => (
-            <button key={k} aria-pressed={tab === k} onClick={() => select(k)}>
-              {tabs[k]}
-            </button>
-          ))}
+          {(Object.keys(tabs) as Tab[])
+            .filter((k) => relevant(s, k))
+            .map((k) => (
+              <button
+                key={k}
+                aria-pressed={tab === k}
+                onClick={() => select(k)}
+              >
+                {tabs[k]}
+              </button>
+            ))}
         </div>
         {tab === "environment" ? (
           <ServiceEnvironment item={s} />
@@ -329,6 +374,18 @@ export function Drawer({
           </>
         ) : tab === "dependencies" ? (
           <Dependencies item={saved} />
+        ) : ["monitoring", "processes", "ports", "git"].includes(tab) ? (
+          <Suspense fallback={<p role="status">Loading…</p>}>
+            {tab === "monitoring" ? (
+              <ServiceMonitoring item={s} />
+            ) : tab === "processes" ? (
+              <ProcessTree item={s} />
+            ) : tab === "ports" ? (
+              <ServicePorts item={s} edit={() => run("edit", saved)} />
+            ) : (
+              <ServiceGit item={s} />
+            )}
+          </Suspense>
         ) : (
           <>
             {s.description && <p>{s.description}</p>}

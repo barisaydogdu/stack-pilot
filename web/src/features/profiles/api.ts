@@ -1,3 +1,4 @@
+import type { Conflict } from "../ports/api";
 import {
   keepPreviousData,
   useQuery,
@@ -57,6 +58,7 @@ export type Preview = {
     execution_mode: string;
     review?: Service;
     configuration?: Problem[];
+    port_conflicts?: Conflict[];
   }[];
   skipped?: Item[] | null;
   transition: Record<Group, Item[]> & {
