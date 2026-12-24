@@ -31,7 +31,7 @@ import {
 } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import { date } from "../../lib/utils";
-import { Badge, Modal, Technical, useCopy } from "./common";
+import { AddressLabel, Badge, Modal, Technical, useCopy } from "./common";
 import {
   categories,
   types,
@@ -40,10 +40,9 @@ import {
   conflicts,
   launch,
   mapping,
-  protocols,
   type Service,
 } from "./model";
-import { addressOf, primary } from "../remote/api";
+import { addressOf, primary, type Resolved } from "../remote/api";
 import type { Column } from "./Dashboard";
 
 const ServiceMonitoring = lazy(() =>
@@ -122,10 +121,12 @@ export const mode = (s: Service) =>
 
 export function Cell({
   column,
+  resolved,
   item: s,
   items,
 }: {
   column: Column;
+  resolved?: Resolved[];
   item: Service;
   items: Service[];
 }) {
@@ -161,35 +162,45 @@ export function Cell({
           {launch(s)}
         </code>
       );
-    case "endpoints":
-      if (s.execution_mode === "remote") {
-        const main = primary(s.endpoints);
-        return main ? (
-          <code
-            className="truncate block effective"
-            title={s.endpoints.map(mapping).join("\n")}
-          >
-            {addressOf(main)}
-          </code>
-        ) : (
-          "Not configured"
-        );
-      }
+    case "endpoints": {
+      const browser = s.execution_mode !== "remote" && s.browser_url;
+      if (!s.endpoints.length && !browser)
+        return s.execution_mode === "remote"
+          ? "Not configured"
+          : "No endpoints";
       return (
-        <div
-          className="sp-endpoints"
-          title={s.endpoints.map(mapping).join("\n")}
-        >
-          {s.endpoints.length
-            ? s.endpoints.slice(0, 2).map((e) => (
-                <code key={e.name}>
-                  {protocols[e.protocol]} :{e.port}
+        <span className="sp-endpoints">
+          {s.endpoints.map((e) => {
+            const endpoint = resolved?.find((r) => r.endpoint_id === e.id);
+            const address = endpoint?.address || addressOf(e);
+            // Remote URLs omit standard ports, which the overview should keep visible.
+            const value =
+              s.execution_mode === "remote"
+                ? address
+                : endpoint?.url || address + e.path;
+            return (
+              <span className="sp-row" key={e.id ?? e.name}>
+                <AddressLabel protocol={e.protocol} />
+                <code
+                  className="truncate"
+                  title={e.name + " · " + (endpoint?.url || value)}
+                >
+                  {value}
                 </code>
-              ))
-            : "No endpoints"}
-          {s.endpoints.length > 2 && " +" + (s.endpoints.length - 2)}
-        </div>
+              </span>
+            );
+          })}
+          {browser && (
+            <span className="sp-row">
+              <AddressLabel protocol="browser" />
+              <code className="truncate" title={browser}>
+                {browser}
+              </code>
+            </span>
+          )}
+        </span>
       );
+    }
     case "enabled": {
       const warnings = conflicts(s, items, s.id);
       return (
