@@ -556,9 +556,22 @@ export default function Wizard({
             <label>
               Browser URL
               <input
-                placeholder="https://localhost:3000"
+                placeholder="http://localhost:3000"
                 className="mono"
                 value={data.browser_url}
+                onKeyDown={(e) => {
+                  if (
+                    e.key === "Tab" &&
+                    !e.shiftKey &&
+                    !e.ctrlKey &&
+                    !e.altKey &&
+                    !e.metaKey &&
+                    !e.currentTarget.value
+                  ) {
+                    e.preventDefault();
+                    patch({ browser_url: "http://localhost:" });
+                  }
+                }}
                 onChange={(e) => patch({ browser_url: e.target.value })}
               />
             </label>
