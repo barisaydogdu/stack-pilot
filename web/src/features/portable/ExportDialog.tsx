@@ -9,9 +9,11 @@ import "../services/services.css";
 type Export = { filename: string; content: string; warnings: string[] };
 export function ExportDialog({
   path,
+  withoutRoot,
   close,
 }: {
   path: string;
+  withoutRoot?: boolean;
   close: () => void;
 }) {
   const [hidden, hide] = useState(false);
@@ -42,6 +44,13 @@ export function ExportDialog({
           secret values, process state, command approvals or container
           permissions.
         </p>
+        {withoutRoot && (
+          <p className="sp-warning">
+            No workspace root is set. Choose a common root in Edit Workspace
+            before exporting to keep relative paths, or select local project
+            folders during import.
+          </p>
+        )}
         {error && (
           <p className="red" role="alert">
             {error.message}

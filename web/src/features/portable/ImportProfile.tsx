@@ -42,6 +42,7 @@ export function ImportProfile({
           anything.
         </p>
         <Document
+          busy={busy}
           value={content}
           change={(text) => {
             setContent(text);

@@ -1,6 +1,10 @@
 # Workspace configuration files
 
-Share a workspace as `stackpilot.yaml`. Choose **Export configuration** on the Environment page or in the workspace settings, review the text and copy or download it. Import it with **Import** on the Workspaces page.
+On **Overview**, choose **Export** above the services table. Review the YAML and choose **Download** to save `stackpilot.yaml` or **Copy** to use the clipboard. The file covers the whole workspace, including services hidden by filters. It contains configuration only. Move project files separately.
+
+Choose **Import** in the same toolbar or on the Workspaces page to create a new workspace. Give the copy a different name if the original still exists. The Environment page and workspace settings also offer export.
+
+If the workspace has no root directory, use **Edit Workspace** to set a common parent folder before exporting. Otherwise, map each local project folder during import.
 
 ## Example
 

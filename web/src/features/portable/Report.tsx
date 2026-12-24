@@ -1,3 +1,5 @@
+import { useState } from "react";
+
 export type Report = {
   valid: boolean;
   workspace_id?: string;
@@ -66,10 +68,14 @@ export function Findings({ report }: { report: Report }) {
 export function Document({
   value,
   change,
+  busy,
 }: {
   value: string;
   change: (text: string) => void;
+  busy: boolean;
 }) {
+  const [problem, setProblem] = useState("");
+  const [reading, setReading] = useState(false);
   return (
     <>
       <label>
@@ -80,7 +86,11 @@ export function Document({
           spellCheck={false}
           placeholder={"version: 1\nworkspace:\n  name: Storefront"}
           value={value}
-          onChange={(e) => change(e.target.value)}
+          disabled={busy || reading}
+          onChange={(e) => {
+            setProblem("");
+            change(e.target.value);
+          }}
         />
       </label>
       <label>
@@ -88,13 +98,34 @@ export function Document({
         <input
           type="file"
           accept=".yaml,.yml"
+          disabled={busy || reading}
           onChange={async (e) => {
             const file = e.target.files?.[0];
-            // The server reports the exact limit for a larger paste.
-            if (file && file.size <= 512 * 1024) change(await file.text());
+            if (!file) return;
+            change("");
+            setProblem("");
+            if (file.size > 256 * 1024) {
+              setProblem("Choose a YAML file of 256 KiB or less.");
+              return;
+            }
+            setReading(true);
+            try {
+              const content = await file.text();
+              if (content.trim()) change(content);
+              else setProblem("The selected file is empty.");
+            } catch {
+              setProblem("Could not read the selected file.");
+            } finally {
+              setReading(false);
+            }
           }}
         />
       </label>
+      {problem && (
+        <p role="alert" className="red">
+          {problem}
+        </p>
+      )}
     </>
   );
 }
