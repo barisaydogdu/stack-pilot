@@ -228,6 +228,14 @@ export function Dashboard({
   }
   const run: Run = async (action, item) => {
     if (mutate.isPending) return;
+    if (action === "terminal") {
+      try {
+        await services.openTerminal(item.id);
+      } catch (e) {
+        notify((e as Error).message);
+      }
+      return;
+    }
     if (action === "logs") {
       logs(item.id);
       return;

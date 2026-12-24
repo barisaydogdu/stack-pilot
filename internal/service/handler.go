@@ -29,6 +29,10 @@ func Register(r chi.Router, m *Manager, logger *slog.Logger) {
 			} else {
 				httpapi.JSON(w, status, result)
 			}
+		case errors.Is(err, errTerminalDirectory):
+			httpapi.Error(w, 422, "terminal_directory", err.Error(), nil)
+		case errors.Is(err, errTerminalDesktop), errors.Is(err, errTerminalMissing), errors.Is(err, errTerminalStart):
+			httpapi.Error(w, 503, "terminal_unavailable", err.Error(), nil)
 		case errors.As(err, &container):
 			httpapi.Error(w, container.Status, container.Code, container.Message, nil)
 		case errors.As(err, &invalid):
@@ -96,6 +100,13 @@ func Register(r chi.Router, m *Manager, logger *slog.Logger) {
 	r.Delete(item, func(w http.ResponseWriter, r *http.Request) {
 		err := m.Delete(r.Context(), chi.URLParam(r, "id"))
 		respond(w, 204, nil, err)
+	})
+	r.Post(item+"/terminal", func(w http.ResponseWriter, r *http.Request) {
+		if r.ContentLength != 0 {
+			httpapi.Error(w, 400, "invalid_request", "Open a terminal without a request body", nil)
+			return
+		}
+		respond(w, 204, nil, m.openTerminal(r.Context(), chi.URLParam(r, "id")))
 	})
 	r.Post(item+"/duplicate", func(w http.ResponseWriter, r *http.Request) {
 		s, err := m.Duplicate(r.Context(), chi.URLParam(r, "id"))

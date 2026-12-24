@@ -1,5 +1,11 @@
 # Native process management
 
+## Open a project terminal
+
+From **Overview**, open the service’s **⋯** menu and choose **Open Terminal**. The action appears for accessible project directories, including stopped services. It opens a terminal on the Linux desktop running the backend. The service command and service environment are left alone. Closing StackPilot does not close the terminal.
+
+The authenticated `POST /api/v1/services/{id}/terminal` request takes no body. The backend rechecks the saved directory and asks `xdg-terminal-exec` to open it. If that launcher is absent, StackPilot looks for Ptyxis, GNOME Terminal, Console, Konsole, Xfce Terminal, x-terminal-emulator or xterm on PATH. A desktop session is required.
+
 ## Start a project
 
 Run `make dev` in a terminal where the tools you need are already on PATH. Open [StackPilot](http://127.0.0.1:5173/workspaces) and use the local token from the [setup instructions](../README.md). Choose a workspace, click **Add Service**, choose **Local Project** and select the directory containing the project files. Enter the startup command, verify the preview and save. Select **Start** and review the directory and command before choosing **Trust and Start**.
