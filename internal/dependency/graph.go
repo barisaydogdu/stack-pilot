@@ -53,8 +53,8 @@ func New(items []service.Service, edges []Edge) (*Graph, error) {
 			return nil, fmt.Errorf("Only local and Docker startup dependencies support auto-start")
 		case d.Condition == "ready" && d.Endpoint == "":
 			return nil, fmt.Errorf("Ready requires a target endpoint")
-		case d.Kind != "informational" && d.Condition == "running" && (!launchable(b) || d.Endpoint != ""):
-			return nil, fmt.Errorf("Running requires a local process or container without an endpoint. Use Ready for endpoints")
+		case d.Kind != "informational" && d.Condition == "running" && !launchable(b):
+			return nil, fmt.Errorf("External services require Ready and an endpoint check")
 		}
 		seen[key] = true
 	}

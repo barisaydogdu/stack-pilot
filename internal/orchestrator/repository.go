@@ -171,7 +171,7 @@ func writeCheck(ctx context.Context, tx *sql.Tx, s Snapshot, id string, c *healt
 		}
 		if remove || ep != c.Endpoint || !c.Enabled {
 			for _, d := range s.In[id] {
-				if d.Endpoint == ep && d.Enabled && d.Kind != "informational" {
+				if d.Condition == "ready" && d.Endpoint == ep && d.Enabled && d.Kind != "informational" {
 					return fmt.Errorf("Disable the readiness relationship from %s first", s.Nodes[d.Source].Name)
 				}
 			}
