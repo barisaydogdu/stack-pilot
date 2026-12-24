@@ -3,7 +3,8 @@ import { Preview, Progress } from "../orchestration/Operations";
 import "../orchestration/flow.css";
 import { createPortal } from "react-dom";
 import "../logs/logs.css";
-import { RefreshCw, SquareTerminal } from "lucide-react";
+import { ServiceURLs } from "./ServiceURLs";
+import { Link2, RefreshCw, SquareTerminal } from "lucide-react";
 import { runtime, useRuntime, label, uptime } from "./runtime";
 import {
   Buttons,
@@ -130,6 +131,7 @@ export function Dashboard({
   setAdding: (open: boolean) => void;
 }) {
   const id = workspace.id;
+  const [showURLs, setShowURLs] = useState(false);
   const [panel, showPanel] = useState(true);
   const [logRequest, openLogs] = useState<{ id: string }>();
   function logs(service: string) {
@@ -421,6 +423,15 @@ export function Dashboard({
               ),
             )}
           <div className="sp-row ml-auto flex-wrap">
+            {!!saved.length && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setShowURLs(true)}
+              >
+                <Link2 /> Service URLs
+              </Button>
+            )}
             {workspaceActions}
             <Button
               size="icon"
@@ -438,6 +449,13 @@ export function Dashboard({
             )}
           </div>
         </div>
+        {showURLs && (
+          <ServiceURLs
+            workspace={id}
+            services={saved}
+            close={() => setShowURLs(false)}
+          />
+        )}
         {dock &&
           panel &&
           !!items.length &&

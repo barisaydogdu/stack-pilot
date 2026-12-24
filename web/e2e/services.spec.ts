@@ -140,6 +140,23 @@ test("configure four local projects and persist across restart", async ({
     await expect(rows).toHaveCount(i + 1);
   }
   await inspect(page, "dashboard");
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await button("Service URLs").click();
+  const http = "MAIN_API_URL=http://127.0.0.1:8080";
+  await expect(dialog.getByText(http, { exact: true })).toBeVisible();
+  await expect(dialog.getByText(/No address configured/)).toHaveCount(2);
+  await button("Copy " + http).click();
+  const clipboard = () => page.evaluate(() => navigator.clipboard.readText());
+  await expect.poll(clipboard).toBe(http);
+  await button("Copy all").click();
+  await expect
+    .poll(async () => (await clipboard()).split("\n").sort())
+    .toEqual([
+      "MAIN_API_ADDR=127.0.0.1:50051",
+      http,
+      "WEBAPP_URL=http://127.0.0.1:5173",
+    ]);
+  await button("Done").click();
   await button("main-api").click();
   await expect(dialog.getByText("make run dev")).toBeVisible();
   await inspect(page, "drawer");
@@ -278,6 +295,11 @@ test("manual External service, validation, filtering and enablement", async ({
   await button("Save Service").click();
   await expect(page.locator("tbody")).toContainText("Managed externally");
   await expect(page.getByTitle("Browser URL: 8080")).toHaveText("8080");
+  await button("Service URLs").click();
+  await expect(
+    dialog.getByText("IDE_WORKER_URL=http://localhost:8080"),
+  ).toBeVisible();
+  await button("Done").click();
   await button("Service actions for IDE worker").click();
   await page.getByRole("menuitem", { name: "Disable" }).click();
   await expect(page.locator("tbody")).toContainText("Disabled");
@@ -298,6 +320,16 @@ test("manual External service, validation, filtering and enablement", async ({
   await button("IDE worker").focus();
   await page.keyboard.press("Enter");
   await expect(dialog.getByText("No endpoints")).toBeVisible();
+  await button("Edit Service").click();
+  await button("Next").click();
+  await dialog.getByLabel("Service name").fill("Payment-api");
+  await button("Next").click();
+  await button("Next").click();
+  await button("Save Service").click();
+  await button("Service URLs").click();
+  await expect(
+    dialog.getByText("PAYMENT_API_URL=http://localhost:8080"),
+  ).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
 });

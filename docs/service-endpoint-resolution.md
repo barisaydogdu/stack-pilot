@@ -2,6 +2,19 @@
 
 A service reference in a variable resolves to the current address of another service. The same text gives a local, container, external or remote address, depending on the [effective mode](hybrid-development.md#execution-modes).
 
+## Copy service addresses
+
+Open **Overview → Service URLs** to see the whole workspace. Copy one line or choose **Copy all** for newline-separated assignments. This only copies text. It leaves environment settings and project files unchanged.
+
+The current service name determines the variable name. For example, `payment-api` with HTTP and gRPC endpoints can produce both lines below.
+
+```dotenv
+PAYMENT_API_URL=http://127.0.0.1:3322
+PAYMENT_API_ADDR=127.0.0.1:50051
+```
+
+The primary endpoint of each kind gets the short name, or the first if none is primary. Additional endpoints include their endpoint key. Numeric suffixes distinguish duplicate variable names. For a non-remote service without a URL endpoint or resolution errors, the Browser URL can supply the scheme, host and port. Unresolved addresses are omitted from the clipboard.
+
 ## Syntax
 
 ```text

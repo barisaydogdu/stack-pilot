@@ -213,12 +213,7 @@ const typePrefix: Record<string, string> = {
   next: "NEXT_PUBLIC_",
   nuxt: "NUXT_PUBLIC_",
 };
-// Suggestions only. A bundler decides which prefix it exposes to browsers.
-export function suggestKeys(
-  consumer: Pick<Service, "category" | "project_type">,
-  target: string,
-  field: string,
-) {
+export function endpointVariable(target: string, field: string) {
   const suffix: Record<string, string> = {
     url: "_URL",
     address: "_ADDR",
@@ -227,12 +222,22 @@ export function suggestKeys(
     protocol: "_PROTOCOL",
     path: "_BASE_PATH",
   };
-  const base =
+  return (
     target
       .toUpperCase()
       .replace(/[^A-Z0-9]+/g, "_")
       .replace(/^_+|_+$/g, "")
-      .replace(/^(?=\d)/, "SERVICE_") + suffix[field];
+      .replace(/^(?=\d)/, "SERVICE_") + suffix[field]
+  );
+}
+
+// Suggestions only. A bundler decides which prefix it exposes to browsers.
+export function suggestKeys(
+  consumer: Pick<Service, "category" | "project_type">,
+  target: string,
+  field: string,
+) {
+  const base = endpointVariable(target, field);
   if (consumer.category !== "frontend") return [base];
   const first = typePrefix[consumer.project_type] ?? "VITE_";
   const others =
