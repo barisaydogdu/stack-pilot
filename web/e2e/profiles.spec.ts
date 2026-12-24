@@ -285,24 +285,40 @@ setInterval(()=>{},1000)`,
   await page.keyboard.press("Escape");
 
   // Export without secret values, then import into another workspace.
-  await page.getByRole("link", { name: "Environment", exact: true }).click();
-  await button("Export configuration").click();
+  await button("Export").click();
   const document = page.getByLabel("stackpilot.yaml");
   const yaml = await document.inputValue();
   expect(yaml).not.toContain(hidden);
   expect(yaml).not.toContain(root);
   expect(yaml).toContain("${secret.DB_PASSWORD}");
+  const pending = page.waitForEvent("download");
+  await button("Download").click();
+  const download = await pending;
+  expect(download.suggestedFilename()).toBe("stackpilot.yaml");
+  const file = join(root, "stackpilot.yaml");
+  await download.saveAs(file);
+  expect(readFileSync(file, "utf8")).toBe(yaml);
   await page.keyboard.press("Escape");
-  await page.goto("/workspaces");
   await button("Import").click();
   const form = page.getByRole("dialog", { name: "Import workspace" });
+  const picker = form.getByLabel("Open a file");
   await form.getByLabel("Document").fill(yaml);
+  await picker.setInputFiles({
+    name: "large.yaml",
+    mimeType: "application/yaml",
+    buffer: Buffer.alloc(256 * 1024 + 1),
+  });
+  await expect(form.getByRole("alert")).toContainText("256 KiB");
+  await expect(form.getByRole("button", { name: "Review" })).toBeDisabled();
+  await picker.setInputFiles(file);
+  await expect(form.getByLabel("Document")).toHaveValue(yaml);
   await form.getByRole("textbox", { name: "Workspace root" }).fill(root);
   await form.getByLabel("Workspace name").fill("Shop Copy");
   await form.getByRole("button", { name: "Review" }).click();
   await expect(
     form.getByText(/commands need your review before their first start: 4/),
   ).toBeVisible();
+  await expect(form.getByText(/5 services · 2 profiles/)).toBeVisible();
   await capture(page, "import");
   await form.getByRole("button", { name: "Import Workspace" }).click();
   await page.waitForURL(/\/environment$/);

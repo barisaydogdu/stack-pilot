@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
 import {
   Plus,
@@ -9,6 +9,7 @@ import {
   Pin,
   CalendarDays,
   Download,
+  FileInput,
 } from "lucide-react";
 import { Button } from "../components/ui/button";
 import {
@@ -28,6 +29,10 @@ import { Dashboard } from "../features/services/Dashboard";
 import "../features/environment/environment.css";
 import { EmptyState } from "./Workspaces";
 
+const ImportWorkspace = lazy(
+  () => import("../features/portable/ImportWorkspace"),
+);
+
 export function Detail() {
   const id = useParams().workspaceId!;
   const { data: item, isPending, error, refetch } = useWorkspace(id);
@@ -35,7 +40,7 @@ export function Detail() {
   const [adding, setAdding] = useState(false);
   const requested = useLocation().state as { settings?: boolean } | null;
   const [settings, setSettings] = useState(!!requested?.settings);
-  const [exporting, setExporting] = useState(false);
+  const [transfer, setTransfer] = useState<"export" | "import">();
   const [dock, setDock] = useState<HTMLDivElement | null>(null);
   const opened = useRef("");
   const { mutate: open } = useWorkspaceMutation(api.open);
@@ -115,7 +120,7 @@ export function Detail() {
               </div>
               <div>
                 <span>Export services, environment and profiles as YAML</span>
-                <Button variant="outline" onClick={() => setExporting(true)}>
+                <Button variant="outline" onClick={() => setTransfer("export")}>
                   <Download />
                   Export
                 </Button>
@@ -157,6 +162,26 @@ export function Detail() {
               ))}
             </dl>
             <Dashboard
+              workspaceActions={
+                <>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    title="Export this workspace as YAML"
+                    onClick={() => setTransfer("export")}
+                  >
+                    <Download /> Export
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    title="Import YAML into a new workspace"
+                    onClick={() => setTransfer("import")}
+                  >
+                    <FileInput /> Import
+                  </Button>
+                </>
+              }
               dock={dock}
               workspace={item}
               adding={adding}
@@ -166,10 +191,16 @@ export function Detail() {
         )}
       </div>
       <div ref={setDock} className="log-dock" />
-      {exporting && (
+      {transfer === "import" && (
+        <Suspense fallback={<div role="status">Loading import…</div>}>
+          <ImportWorkspace close={() => setTransfer(undefined)} />
+        </Suspense>
+      )}
+      {transfer === "export" && (
         <ExportDialog
           path={"workspaces/" + id + "/export"}
-          close={() => setExporting(false)}
+          withoutRoot={!item.root_directory && item.service_count > 0}
+          close={() => setTransfer(undefined)}
         />
       )}
     </div>

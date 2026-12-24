@@ -73,13 +73,17 @@ export default function ImportWorkspace({ close }: { close: () => void }) {
     <Modal title="Import workspace" close={close} busy={busy}>
       <div className="sp-body">
         <p>
-          Imported configuration is untrusted. StackPilot shows every command
-          first, starts nothing and asks for approval before the first start.
+          Import creates a new workspace. Existing workspaces stay unchanged.
+          Review the commands before importing. Nothing starts automatically.
         </p>
         <Document
+          busy={busy}
           value={content}
           change={(text) => {
             setContent(text);
+            setDirectories({});
+            setContainers({});
+            setProblem("");
             setReport(undefined);
           }}
         />
@@ -115,6 +119,10 @@ export default function ImportWorkspace({ close }: { close: () => void }) {
         </div>
         {report && (
           <>
+            <h3>
+              Import preview · {report.services.length} services ·{" "}
+              {report.profiles.length} profiles
+            </h3>
             <Findings report={report} />
             {report.services.map((s) => (
               <details

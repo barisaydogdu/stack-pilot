@@ -118,10 +118,12 @@ const infra = [
 ];
 export function Dashboard({
   dock,
+  workspaceActions,
   workspace,
   adding,
   setAdding,
 }: {
+  workspaceActions?: React.ReactNode;
   dock?: HTMLDivElement | null;
   workspace: Workspace;
   adding: boolean;
@@ -418,7 +420,8 @@ export function Dashboard({
                 </small>
               ),
             )}
-          <div className="sp-row ml-auto">
+          <div className="sp-row ml-auto flex-wrap">
+            {workspaceActions}
             <Button
               size="icon"
               variant="ghost"
