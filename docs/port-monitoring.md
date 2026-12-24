@@ -2,6 +2,12 @@
 
 StackPilot reads which TCP ports are open and which UDP ports are bound on this computer. It compares them with the endpoints of your services. It never connects to a port, never stops its owner and never changes a port by itself.
 
+## Service overview
+
+The **Port** column lists distinct ports detected for the service, including ports opened by child processes and host ports published by Docker. If none are detected, the table shows configured endpoint ports or the custom port in the Browser URL. Remote services use their remote endpoints only. A dash means no port is known.
+
+Hover over a number to check its source. A configured port alone does not confirm that the service is listening. Search by port number or click the column heading to sort.
+
 ## Source
 
 Listeners come from `/proc/net/tcp`, `tcp6`, `udp` and `udp6`. Owners come from the socket links in `/proc/PID/fd`. UDP has no listening state, so StackPilot reports **Bound**. Published container ports come from the Docker connection and can exist without a host socket.
