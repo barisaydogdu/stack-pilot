@@ -52,6 +52,7 @@ const app = `const http=require("node:http"),fs=require("node:fs"),{spawn}=requi
 const kind=process.argv[2]
 if(kind==="worker"){spawn(process.execPath,[__filename,"child"],{stdio:"inherit"})
 setInterval(()=>{fs.writeFileSync("worker.tmp",Buffer.alloc(1<<20,1));fs.fsyncSync(fs.openSync("worker.tmp","r+"))},400)}
+if(kind==="child")http.createServer().listen(0,"127.0.0.1")
 if(kind==="child")setInterval(()=>{const end=Date.now()+60;while(Date.now()<end);},200)
 if(kind==="api")http.createServer((q,r)=>r.end("ok")).listen(Number(process.env.PORT),"127.0.0.1")
 if(kind==="api")console.log("ready")`;
@@ -185,6 +186,15 @@ test("resource, port and Git monitoring with real processes", async ({
       has: page.getByRole("button", { name, exact: true }),
     });
   await expect(row("Background Worker")).toContainText("%");
+  await expect(
+    table.getByRole("columnheader", { name: "Port", exact: true }),
+  ).toBeVisible();
+  await expect(
+    row("Background Worker").getByTitle(/^Detected ports:/),
+  ).toHaveText(/^\d+$/, { timeout: 15000 });
+  await expect(
+    row("Order API").getByTitle("Endpoint ports: " + busy.port),
+  ).toHaveText(String(busy.port));
   await expect(row("Storefront")).toContainText("main");
   await expect(row("Order API")).toContainText("N/A");
   await capture(page, "dashboard");

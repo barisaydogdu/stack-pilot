@@ -41,6 +41,8 @@ import {
   isTab,
 } from "./ServiceDetails";
 import { useStoredList } from "../../components/ui/table";
+import { usePorts } from "../ports/api";
+import { overviewPorts } from "./overviewPorts";
 import { bytes, percent, useWorkspaceMetrics } from "../monitoring/api";
 import { branchName, stateText, upstreamText, useGit } from "../git/api";
 import "../monitoring/monitoring.css";
@@ -76,6 +78,7 @@ const columns = {
   name: "Service",
   execution_mode: "Mode",
   runtime: "Runtime / Availability",
+  port: "Port",
   health: "Health",
   cpu: "CPU",
   memory: "Memory",
@@ -191,6 +194,11 @@ export function Dashboard({
   const [sort, setSort] = useState<Column>("name");
   const [desc, reverse] = useState(false);
   const visible = keys.filter((k) => !hidden.includes(k));
+  const { data: portReport } = usePorts(
+    "workspaces/" + id + "/ports",
+    saved.length > 0 && (visible.includes("port") || sort === "port"),
+  );
+  const ports = overviewPorts(items, portReport?.listeners);
   function reset() {
     setSearch("");
     setCategory("");
@@ -313,6 +321,7 @@ export function Dashboard({
         s.tags.join(" "),
         categories[s.category],
         types[s.project_type],
+        ports.get(s.id)?.text,
         ...s.endpoints.map(mapping),
       ]
         .join(" ")
@@ -333,6 +342,8 @@ export function Dashboard({
         return s.endpoints.map(mapping).join(" ");
       case "runtime":
         return label(s, r);
+      case "port":
+        return ports.get(s.id)?.text ?? "";
       case "pid":
         return String(r?.pid ?? "");
       case "uptime":
@@ -741,6 +752,13 @@ export function Dashboard({
                                         </button>
                                       )}
                                     </>
+                                  ) : k === "port" ? (
+                                    <code
+                                      className="truncate block"
+                                      title={ports.get(s.id)?.title}
+                                    >
+                                      {ports.get(s.id)?.text ?? "—"}
+                                    </code>
                                   ) : k === "health" ? (
                                     <button
                                       className={

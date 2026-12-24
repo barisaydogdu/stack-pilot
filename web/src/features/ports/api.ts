@@ -104,8 +104,9 @@ export const statuses: Record<string, string> = {
   bind_failure: "Bind failure",
   unknown: "Unknown",
 };
-export const usePorts = (path: string) =>
+export const usePorts = (path: string, enabled = true) =>
   useQuery({
+    enabled,
     queryKey: ["ports", path],
     queryFn: ({ signal }) =>
       request<PortReport>(path, "GET", undefined, signal),

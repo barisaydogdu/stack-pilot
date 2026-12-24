@@ -277,6 +277,7 @@ test("manual External service, validation, filtering and enablement", async ({
   await expect(dialog.getByText("http://localhost:8080")).toBeVisible();
   await button("Save Service").click();
   await expect(page.locator("tbody")).toContainText("Managed externally");
+  await expect(page.getByTitle("Browser URL: 8080")).toHaveText("8080");
   await button("Service actions for IDE worker").click();
   await page.getByRole("menuitem", { name: "Disable" }).click();
   await expect(page.locator("tbody")).toContainText("Disabled");
