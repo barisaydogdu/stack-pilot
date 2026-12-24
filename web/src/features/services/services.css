@@ -165,19 +165,34 @@
   background: color-mix(in srgb, currentColor 11%, transparent);
 }
 .sp-endpoints {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
   gap: 4px;
-  max-width: 180px;
-  align-items: center;
+  padding-block: 5px;
+  min-width: 0;
+  text-align: left;
 }
 .sp-endpoints code {
+  font-size: 11.5px;
+  max-width: 225px;
+}
+.address-label {
+  flex: none;
   font-size: 11px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  padding: 1px 5px;
-  white-space: nowrap;
-  background: var(--sidebar);
+  font-weight: 600;
+  line-height: 18px;
+  padding: 0 6px;
+  border-radius: 5px;
+  color: var(--secondary);
+  background: color-mix(in srgb, currentColor 11%, transparent);
+}
+.address-label[data-kind="api"] {
+  color: var(--active);
+}
+.address-label[data-kind="browser"] {
+  color: var(--success);
+}
+.service-url-line .technical {
+  flex: 1;
 }
 .sp-status {
   gap: 5px;

@@ -3,7 +3,7 @@ import { X, Copy, ArrowUp, ArrowDown, Trash2, Plus } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "../../components/ui/button";
 import { useActions } from "../workspaces/actions";
-import { categories, categoryIcons, type Config } from "./model";
+import { categories, categoryIcons, protocols, type Config } from "./model";
 
 export function Modal({
   title,
@@ -50,6 +50,19 @@ export function Modal({
     </Dialog.Root>
   );
 }
+export function AddressLabel({ protocol }: { protocol: string }) {
+  const browser = protocol === "browser";
+  const api = protocol === "http" || protocol === "https";
+  return (
+    <span
+      className="address-label"
+      data-kind={browser ? "browser" : api ? "api" : "protocol"}
+    >
+      {browser ? "Browser" : api ? "API" : (protocols[protocol] ?? protocol)}
+    </span>
+  );
+}
+
 export function Badge({ item }: { item: Config }) {
   const Icon = categoryIcons[item.category];
   return (

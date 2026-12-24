@@ -126,6 +126,7 @@ test("configure four local projects and persist across restart", async ({
         .fill(i ? "8080" : "5173");
     }
     if (i === 1) {
+      await dialog.getByLabel("Browser URL").fill("http://localhost:8080/docs");
       await button("Add Endpoint").click();
       await dialog.getByLabel("Endpoint name").last().fill("Internal RPC");
       await dialog.getByLabel("Protocol").last().selectOption("grpc");
@@ -139,11 +140,19 @@ test("configure four local projects and persist across restart", async ({
     await button("Save Service").click();
     await expect(rows).toHaveCount(i + 1);
   }
+  const addresses = rows
+    .filter({ hasText: "main-api" })
+    .getByRole("cell")
+    .filter({ hasText: "http://localhost:8080/docs" });
+  await expect(addresses).toContainText("APIhttp://127.0.0.1:8080");
+  await expect(addresses).toContainText("gRPC127.0.0.1:50051");
+  await expect(addresses).toContainText("Browserhttp://localhost:8080/docs");
   await inspect(page, "dashboard");
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   await button("Service URLs").click();
   const http = "MAIN_API_URL=http://127.0.0.1:8080";
   await expect(dialog.getByText(http, { exact: true })).toBeVisible();
+  await expect(dialog.getByText("gRPC", { exact: true })).toBeVisible();
   await expect(dialog.getByText(/No address configured/)).toHaveCount(2);
   await button("Copy " + http).click();
   const clipboard = () => page.evaluate(() => navigator.clipboard.readText());
@@ -295,7 +304,11 @@ test("manual External service, validation, filtering and enablement", async ({
   await button("Save Service").click();
   await expect(page.locator("tbody")).toContainText("Managed externally");
   await expect(page.getByTitle("Browser URL: 8080")).toHaveText("8080");
+  await expect(
+    page.locator("tbody").getByText("Browser", { exact: true }),
+  ).toBeVisible();
   await button("Service URLs").click();
+  await expect(dialog.getByText("Browser", { exact: true })).toBeVisible();
   await expect(
     dialog.getByText("IDE_WORKER_URL=http://localhost:8080"),
   ).toBeVisible();

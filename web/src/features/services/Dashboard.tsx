@@ -83,7 +83,7 @@ const columns = {
   health: "Health",
   cpu: "CPU",
   memory: "Memory",
-  endpoints: "Effective Endpoint",
+  endpoints: "Addresses",
   dependencies: "Dependencies",
   branch: "Branch",
   changes: "Git Changes",
@@ -95,20 +95,6 @@ const columns = {
   pid: "PID",
 };
 export type Column = keyof typeof columns;
-// Container ports resolve on the server, so prefer the resolved address.
-function Effective({ item: s, address }: { item: Service; address?: string }) {
-  const main = primary(s.endpoints);
-  if (!main) return "No endpoints";
-  return (
-    <code
-      className="truncate block effective"
-      title={s.endpoints.map(mapping).join("\n")}
-    >
-      {address ?? main.host + ":" + main.port}
-      {s.endpoints.length > 1 && " +" + (s.endpoints.length - 1)}
-    </code>
-  );
-}
 const keys = Object.keys(columns) as Column[];
 const infra = [
   "database",
@@ -155,6 +141,14 @@ export function Dashboard({
   const connection = (key: string) =>
     connections?.find((c) => c.service_id === key);
   const items = saved.map((s) => effective(s, connection(s.id)));
+  const addresses = (s: Service) => (
+    <Cell
+      item={s}
+      column="endpoints"
+      items={items}
+      resolved={connection(s.id)?.endpoints}
+    />
+  );
   const original = (s: Service) => saved.find((x) => x.id === s.id) ?? s;
   const [hidden, hide] = useStoredList<Column>("service-columns", keys, [
     "project_type",
@@ -326,6 +320,7 @@ export function Dashboard({
         categories[s.category],
         types[s.project_type],
         ports.get(s.id)?.text,
+        s.execution_mode !== "remote" ? s.browser_url : "",
         ...s.endpoints.map(mapping),
       ]
         .join(" ")
@@ -343,7 +338,10 @@ export function Dashboard({
       case "executable":
         return launch(s);
       case "endpoints":
-        return s.endpoints.map(mapping).join(" ");
+        return (
+          s.endpoints.map(mapping).join(" ") ||
+          (s.execution_mode === "remote" ? "" : s.browser_url)
+        );
       case "runtime":
         return label(s, r);
       case "port":
@@ -667,7 +665,7 @@ export function Dashboard({
                             {launch(s)}
                           </code>
                           <div className="sp-row justify-between">
-                            <Cell item={s} column="endpoints" items={items} />
+                            {addresses(s)}
                             <Cell item={s} column="enabled" items={items} />
                           </div>
                         </article>
@@ -830,22 +828,18 @@ export function Dashboard({
                                           </option>
                                         ))}
                                     </select>
-                                  ) : k === "endpoints" &&
-                                    s.execution_mode !== "remote" ? (
-                                    <button
-                                      className="flow-link"
-                                      aria-label={"Ports of " + s.name}
-                                      onClick={() => run("ports", s)}
-                                    >
-                                      <Effective
-                                        item={s}
-                                        address={
-                                          primary(
-                                            connection(s.id)?.endpoints ?? [],
-                                          )?.address
-                                        }
-                                      />
-                                    </button>
+                                  ) : k === "endpoints" ? (
+                                    s.execution_mode === "remote" ? (
+                                      addresses(s)
+                                    ) : (
+                                      <button
+                                        className="flow-link"
+                                        aria-label={"Ports of " + s.name}
+                                        onClick={() => run("ports", s)}
+                                      >
+                                        {addresses(s)}
+                                      </button>
+                                    )
                                   ) : k === "branch" || k === "changes" ? (
                                     repository(s) ? (
                                       <button
