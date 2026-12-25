@@ -1,5 +1,7 @@
 # Service dependencies
 
+In **Service Details → Dependencies → Dependents**, each row shows a prerequisite ← consumer pair. Choose **Edit** and **Save changes** to update that link, or **Remove** and **Confirm removal** to delete it. For indirect dependents, check the two names and endpoint before confirming. These actions save immediately and keep both services. **Save dependencies** applies to the separate outgoing list.
+
 A link points **from the consumer to the prerequisite**. For example, Web → API means API starts first and Web stops first. The service details drawer shows both directions. The overview visits each reachable service once and lists its links. Repeated destinations can be shared. Only the enabled required subset defines ordering.
 
 | Relationship | Starts a local target | Gates the source | May form cycles |

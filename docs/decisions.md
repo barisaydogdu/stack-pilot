@@ -39,6 +39,7 @@
 
 ## Phase 5
 
+- Share the dependency form across both directions. Edit and remove incoming links by relationship ID so parallel endpoints and other links on the consumer stay intact. A transitive row always acts on the pair shown.
 - Use immutable workspace graphs and immediate SQLite transactions. Full graph validation on write prevents concurrent individually valid edits from committing a blocking cycle. Deferred endpoint foreign keys preserve the existing atomic endpoint replacement model.
 - Use source-to-prerequisite DFS postorder with an active path index. Only required edges constrain order. Endpoint-specific gates allow consumers of a shared process to proceed independently.
 - Use a coordinator per admitted operation, bounded lifecycle calls, a separate bounded health scheduler and context cancellation. Keep native ownership, runtime states, health and operation steps distinct. Capture execution-specific provenance and protect survivors through graph traversal during cleanup.

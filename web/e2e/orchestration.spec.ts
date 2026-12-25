@@ -426,3 +426,84 @@ test("Running keeps a selected gRPC endpoint without a health check", async ({
   await expect(condition).toHaveValue("running");
   await expect(drawer.getByLabel(/Auto-start/)).toBeChecked();
 });
+
+test("Dependents edits and removes individual direct and indirect links", async ({
+  page,
+  backend,
+}) => {
+  const headers = {
+    Authorization:
+      "Bearer " +
+      readFileSync(
+        join(backend.root, "config/stackpilot/api-token"),
+        "utf8",
+      ).trim(),
+  };
+  async function add(path: string, data: object) {
+    const response = await page.request.post("/api/v1/" + path, {
+      headers,
+      data,
+    });
+    expect(response.ok()).toBeTruthy();
+    return response.json();
+  }
+  const workspace = await add("workspaces", { name: "Incoming links" });
+  const base = "workspaces/" + workspace.id;
+  function service(name: string, ports: number[] = []): Promise<Service> {
+    return add(base + "/services", {
+      name,
+      working_directory: backend.root,
+      executable: "sleep",
+      arguments: ["60"],
+      endpoints: ports.map((port) => ({
+        name: "RPC " + port,
+        protocol: "grpc",
+        host: "127.0.0.1",
+        port,
+      })),
+    });
+  }
+  const policy = await service("Policy", [50045, 50003]);
+  const api = await service("API");
+  const job = await service("Job");
+  for (const ep of policy.endpoints)
+    await add("services/" + api.id + "/dependencies", {
+      target_service_id: policy.id,
+      target_endpoint_id: ep.id,
+      auto_start: true,
+    });
+  await add("services/" + job.id + "/dependencies", {
+    target_service_id: api.id,
+  });
+  const drawer = page.getByRole("dialog");
+  const button = (name: RegExp) => drawer.getByRole("button", { name });
+  async function open() {
+    await page.goto("/" + base);
+    await page.getByRole("button", { name: "Policy", exact: true }).click();
+    await button(/^Dependencies$/).click();
+    await drawer.getByText(/^Dependents ·/).click();
+  }
+  await open();
+  await button(/^Edit API → Policy · RPC 50045/).click();
+  await drawer.getByLabel("Startup condition").selectOption("ready");
+  await button(/^Save changes$/).click();
+  await expect(drawer.getByRole("alert")).toContainText("readiness check");
+  await drawer.getByLabel("Relationship").selectOption("informational");
+  await button(/^Save changes$/).click();
+  await expect(drawer.getByText(/informational · local/)).toBeVisible();
+  await button(/^Remove Job → API/).click();
+  await button(/^Cancel$/).click();
+  await button(/^Remove Job → API/).click();
+  await button(/^Confirm removal$/).click();
+  await expect(drawer.getByText("Dependents · 2")).toBeVisible();
+  await button(/^Remove API → Policy · RPC 50003/).click();
+  await button(/^Confirm removal$/).click();
+  await expect(drawer.getByText("Dependents · 1")).toBeVisible();
+  await open();
+  await expect(drawer.getByText("Dependents · 1")).toBeVisible();
+  await button(/^Edit API → Policy · RPC 50045/).click();
+  await expect(drawer.getByLabel("Relationship")).toHaveValue("informational");
+  await expect(drawer.getByLabel("Target endpoint")).toHaveValue(
+    policy.endpoints[0].id!,
+  );
+});

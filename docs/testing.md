@@ -56,6 +56,8 @@ See [progress](../PROGRESS.md) for executed checks and measurement limits.
 
 ## Phase 5 verification
 
+The Dependents browser test creates two gRPC links to one service and an indirect consumer. It checks readiness validation, saving an informational link, cancelling and confirming removal, and persistence after reload.
+
 Run the standard suite, then target concurrency, protocols and planning separately.
 
 ```sh
