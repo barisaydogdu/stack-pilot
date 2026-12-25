@@ -77,12 +77,12 @@ func overlay(s Snapshot, c service.Configuration) Snapshot {
 			if target.Mode == "remote" {
 				d, condition = remoteGate(s, target, source, d, condition)
 			} else if condition == "ready" && d.Condition == "running" {
-				d.Endpoint = checked(s, target)
 				if d.Endpoint == "" {
+					d.Endpoint = checked(s, target)
+				}
+				if !s.Checks[d.Endpoint].Enabled {
 					s.conflicts[d.Target] = target.Name + " needs an enabled health check before " + source + " can wait for Ready"
 				}
-			} else if condition == "running" {
-				d.Endpoint = ""
 			}
 			d.Condition = condition
 			if target.Mode == "external" {

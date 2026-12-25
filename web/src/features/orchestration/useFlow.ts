@@ -216,9 +216,9 @@ export function useWorkspaceFlow(
     return (
       n?.enabled &&
       (n.execution_mode === "external" || r?.state === "running") &&
-      ((d.startup_condition === "running" &&
-        (!n.docker?.native_health || r?.container?.health === "healthy")) ||
-        health[d.target_endpoint_id]?.state === "healthy")
+      (d.startup_condition === "running"
+        ? !n.docker?.native_health || r?.container?.health === "healthy"
+        : health[d.target_endpoint_id]?.state === "healthy")
     );
   }
   function summary(n: Service) {

@@ -398,3 +398,26 @@ func TestShutdownDuringReadiness(t *testing.T) {
 		t.Fatal("late launch after shutdown")
 	}
 }
+
+func TestRunningWithEndpoint(t *testing.T) {
+	l := newLab(t)
+	client, target := l.node("Consumer", 0, false), l.node("Provider", 12345, false)
+	ep := target.Endpoints[0].ID
+	path := servicePath + client.ID + "/dependencies"
+	edge := dependency.Edge{Target: target.ID, Endpoint: ep, Kind: "required", Condition: "running", Auto: true, Timeout: 3000, Enabled: true}
+	l.api("PUT", path, []dependency.Edge{edge}, 200)
+	graph := decode[orchestrator.Snapshot](t, l.api("GET", l.base+"/graph", nil, 200))
+	if len(graph.Edges) != 1 || graph.Edges[0].Endpoint != ep || graph.Edges[0].Condition != "running" {
+		t.Fatal(graph.Edges)
+	}
+	// A check on the endpoint can be removed without breaking a process gate.
+	l.api("DELETE", "/api/v1/health-checks/"+graph.Checks[ep].ID, nil, 204)
+	edge.Condition = "ready"
+	l.api("PUT", path, []dependency.Edge{edge}, 422)
+	// The provider runs sleep and never listens. Running must still let the consumer start.
+	l.wait(l.op("start", client.ID), "completed")
+	if l.status(target.ID).PID == nil || l.status(client.ID).PID == nil {
+		t.Fatal("expected both processes to be running")
+	}
+	l.wait(l.op("stop_unused", client.ID), "completed")
+}

@@ -353,3 +353,76 @@ test("configure and test an External dependency in the drawer", async ({
     external.close();
   }
 });
+
+test("Running keeps a selected gRPC endpoint without a health check", async ({
+  page,
+  backend,
+}) => {
+  const headers = {
+    Authorization:
+      "Bearer " +
+      readFileSync(
+        join(backend.root, "config/stackpilot/api-token"),
+        "utf8",
+      ).trim(),
+  };
+  async function add(path: string, data: object) {
+    const response = await page.request.post("/api/v1/" + path, {
+      headers,
+      data,
+    });
+    expect(response.ok()).toBeTruthy();
+    return response.json();
+  }
+  const { id } = await add("workspaces", { name: "Local RPC" });
+  const base = "workspaces/" + id;
+  const local = {
+    working_directory: backend.root,
+    executable: "sleep",
+    arguments: ["60"],
+  };
+  const payment: Service = await add(base + "/services", {
+    ...local,
+    name: "Payment",
+    endpoints: [
+      { name: "HTTP", protocol: "http", host: "127.0.0.1", port: 50010 },
+      { name: "Payment RPC", protocol: "grpc", host: "127.0.0.1", port: 50002 },
+    ],
+  });
+  await add(base + "/services", { ...local, name: "Consumer" });
+  async function open() {
+    await page.goto("/" + base);
+    await page.getByRole("button", { name: "Consumer", exact: true }).click();
+    await drawer
+      .getByRole("button", { name: "Dependencies", exact: true })
+      .click();
+  }
+  const drawer = page.getByRole("dialog");
+  const endpoint = drawer.getByLabel("Target endpoint");
+  const condition = drawer.getByLabel("Startup condition");
+  const save = drawer.getByRole("button", { name: "Save dependencies" });
+  const rpc = payment.endpoints[1].id!;
+  await open();
+  await drawer.getByRole("checkbox", { name: /Payment/ }).check();
+  await drawer.getByRole("button", { name: /Add dependencies/ }).click();
+  await endpoint.selectOption(rpc);
+  await expect(condition).toHaveValue("running");
+  await condition.selectOption("ready");
+  await expect(endpoint).toHaveValue(rpc);
+  await expect(drawer.getByText(/Configure Health Checks/)).toBeVisible();
+  await save.click();
+  await expect(drawer.getByRole("alert")).toContainText(
+    "requires an enabled readiness check",
+  );
+  await condition.selectOption("running");
+  await expect(drawer.getByRole("alert")).toHaveCount(0);
+  await expect(endpoint).toHaveValue(rpc);
+  await expect(drawer.getByText(/Configure Health Checks/)).toHaveCount(0);
+  await save.click();
+  await expect(drawer.getByText(/keeps the selected endpoint/)).toBeVisible();
+  await expect(save).toBeDisabled();
+  await open();
+  await expect(endpoint).toHaveValue(rpc);
+  await expect(condition).toHaveValue("running");
+  await expect(drawer.getByLabel(/Auto-start/)).toBeChecked();
+});

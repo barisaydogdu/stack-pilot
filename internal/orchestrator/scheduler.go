@@ -302,7 +302,7 @@ func (q *scheduler) observe(t *Step) {
 		}
 		if g.deadline.IsZero() {
 			timeout := d.Timeout
-			if c := q.Checks[d.Endpoint]; c.Enabled {
+			if c := q.Checks[d.Endpoint]; d.Condition == "ready" && c.Enabled {
 				timeout = min(timeout, c.StartupTimeout)
 			}
 			g.deadline = time.Now().Add(time.Duration(timeout) * time.Millisecond)

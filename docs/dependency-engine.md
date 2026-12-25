@@ -9,7 +9,9 @@ A link points **from the consumer to the prerequisite**. For example, Web → AP
 | Informational | Never | Never | Yes |
 | Disabled | Never | Never | Yes |
 
-Use **Running** for a managed local foreground process such as a worker with no socket. Use **Ready** to select a named endpoint with one enabled [check](health-checks.md). The same service can provide HTTP and gRPC. Add the service twice with different endpoints to wait for both. Every edge has its own deadline, even when probes are shared. A process gate can open while another consumer still waits on a socket.
+Use **Running** to wait for a managed process or container. You can select an endpoint to record which address the consumer uses. For example, select Payment gRPC on a Running link to Payment API. The consumer can start before that port accepts connections. The selection does not change the consumer’s configuration. Docker’s own health requirement still applies when enabled.
+
+Use **Ready** to wait for an enabled [check](health-checks.md) on the selected endpoint. Switching between Running and Ready keeps the endpoint. A profile that overrides Running with Ready uses the selected endpoint, falling back to a checked endpoint only when none was selected. The same service can provide HTTP and gRPC. Add the service twice with different endpoints to wait for both. Every edge has its own deadline, even when probes are shared. A process gate can open while another consumer still waits on a socket.
 
 Auto-start grants permission to attempt a trusted local launch. A check-only relationship waits for its target without expanding that target's stack. Another explicit root or auto-start link can still request the same local service. Register IDE or independently managed processes as External. These only support Ready for startup relationships. A communication link has no effective startup condition.
 

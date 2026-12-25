@@ -108,7 +108,11 @@ export function Links({
                   onChange={(e) =>
                     patch({
                       target_endpoint_id: e.target.value,
-                      startup_condition: e.target.value ? "ready" : "running",
+                      startup_condition: !e.target.value
+                        ? "running"
+                        : local
+                          ? d.startup_condition
+                          : "ready",
                     })
                   }
                 >
@@ -127,7 +131,7 @@ export function Links({
                       {!info &&
                         (!f.checks[ep.id!]?.enabled
                           ? " · No check"
-                          : " · Ready")}
+                          : " · Check enabled")}
                     </option>
                   ))}
                 </select>
@@ -146,9 +150,14 @@ export function Links({
                         patch({
                           startup_condition: e.target.value,
                           target_endpoint_id:
-                            e.target.value === "running"
-                              ? ""
-                              : (n.endpoints[0]?.id ?? ""),
+                            d.target_endpoint_id ||
+                            (e.target.value === "ready"
+                              ? (n.endpoints.find(
+                                  (ep) => f.checks[ep.id!]?.enabled,
+                                )?.id ??
+                                n.endpoints[0]?.id ??
+                                "")
+                              : ""),
                         })
                       }
                     >
@@ -171,6 +180,14 @@ export function Links({
                     />
                   </label>
                 </div>
+                {d.startup_condition === "running" &&
+                  d.target_endpoint_id &&
+                  n.execution_mode !== "remote" && (
+                    <small>
+                      Running keeps the selected endpoint without waiting for
+                      its health check.
+                    </small>
+                  )}
                 {d.startup_condition === "ready" &&
                   !f.checks[d.target_endpoint_id]?.enabled && (
                     <p className="sp-warning">
@@ -317,7 +334,10 @@ export function Dependencies({ item }: { item: Service }) {
       <Links
         source={item.id}
         initial={draft ?? f.outgoing(item.id)}
-        update={set}
+        update={(next) => {
+          fail("");
+          set(next);
+        }}
       />
       {(error || f.problem) && (
         <p role="alert" className="red">
