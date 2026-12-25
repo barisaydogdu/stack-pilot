@@ -216,6 +216,7 @@ Not exercised: a real engine of any version, rootless Docker, Docker Desktop, re
 
 ## Phase 5 acceptance
 
+- [x] Dependents supports inline editing and confirmed removal of direct and indirect links, including multiple endpoints on one target.
 - [x] Workspace management, service configuration, native commands, WebSocket synchronization and the real-time log viewer passed regression coverage.
 - [x] Migration 004 upgrades existing trusted services and their endpoints. Workspace duplication remaps links and checks. Referenced service and endpoint deletion returns a conflict.
 - [x] Add, edit, disable and remove relationships. Required links gate startup, optional failures warn, and informational links remain outside startup. Blocking cycles return complete names and IDs.
@@ -227,6 +228,8 @@ Not exercised: a real engine of any version, rootless Docker, Docker Desktop, re
 - [x] Go, race, frontend, Chrome, lint and production builds verified. Benchmark measurements and limits are recorded below. Container and debugger lifecycles remain outside this phase.
 
 ## Phase 5 verification
+
+Dependents follow-up — All four orchestration browser scenarios passed with isolated XDG directories. The Vite proxy logged transient connection refusals during the run. Lint, build, Go tests, 72 frontend tests and 168 race-enabled Go tests passed.
 
 Starting commit 9092101 on origin/development, Linux amd64, Go 1.26.3, Node.js 24 and installed Chrome. All service and infrastructure fixtures used disposable storage. See [testing instructions](docs/testing.md).
 
