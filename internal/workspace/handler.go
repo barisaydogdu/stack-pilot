@@ -8,7 +8,9 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
+
 	"stackpilot/internal/httpapi"
+	"stackpilot/internal/process"
 )
 
 type Handler struct {
@@ -27,6 +29,8 @@ func (h Handler) respond(w http.ResponseWriter, r *http.Request, status int, res
 		httpapi.JSON(w, status, result)
 	case errors.As(err, &validation):
 		httpapi.Error(w, 422, "workspace_validation_failed", validation.Error(), validation)
+	case errors.Is(err, process.ErrActive):
+		httpapi.Error(w, 409, "process_active", err.Error(), nil)
 	case errors.Is(err, ErrDuplicate):
 		httpapi.Error(w, 409, "workspace_name_taken", "Workspace name already exists", map[string]string{"name": "A workspace with this name already exists"})
 	case errors.Is(err, ErrNotFound):

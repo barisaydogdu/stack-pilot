@@ -2,16 +2,21 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
-	"net/http"
 	"path/filepath"
 	"time"
 
 	"stackpilot/internal/config"
 	"stackpilot/internal/database"
+	"stackpilot/internal/docker"
+	"stackpilot/internal/events"
 	"stackpilot/internal/filesystem"
+	"stackpilot/internal/logstream"
+	"stackpilot/internal/process"
+	"stackpilot/internal/secrets"
 	"stackpilot/internal/server"
 	"stackpilot/internal/service"
 	"stackpilot/internal/workspace"
@@ -34,7 +39,26 @@ func Run(ctx context.Context, logger *slog.Logger) error {
 	if err != nil {
 		return fmt.Errorf("configure STACKPILOT_PROJECT_ROOTS: %w", err)
 	}
-	srv := server.New(cfg.Port, logger, workspace.NewService(workspace.NewRepository(db)), service.New(db, roots), roots)
+	token, err := cfg.Token()
+	if err != nil {
+		return fmt.Errorf("initialize local authentication: %w", err)
+	}
+	if err = process.EnableSubreaper(); err != nil {
+		return fmt.Errorf("enable child process cleanup: %w", err)
+	}
+	logs := logstream.New(events.New(), cfg.Logs, token)
+	processes := process.NewWithLogs(roots, cfg.StopTimeout, cfg.Parallel, logs)
+	services := service.New(db, roots, processes)
+	if cfg.Keyring {
+		services.Secrets = secrets.New(secrets.System{})
+	}
+	containers := docker.New(logs, cfg.DockerSockets)
+	services.AttachDocker(containers)
+	workspaces := workspace.NewService(workspace.NewRepository(db), processes)
+	workspaces.Forget = services.ForgetSecrets
+	srv := server.New(cfg.Port, logger, workspaces, services, roots, token)
+	defer srv.Engine.Close()
+	defer srv.Monitor.Close()
 	listener, err := net.Listen("tcp", srv.Addr)
 	if err != nil {
 		return fmt.Errorf("start API: %w", err)
@@ -43,19 +67,24 @@ func Run(ctx context.Context, logger *slog.Logger) error {
 	done := make(chan error, 1)
 	go func() { done <- srv.Serve(listener) }()
 	select {
-	case err := <-done:
-		return err
+	case err = <-done:
 	case <-ctx.Done():
 		logger.Info("stopping StackPilot")
-		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		if err = srv.Shutdown(shutdown); err != nil {
-			srv.Close()
-			return err
-		}
-		if err = <-done; err != http.ErrServerClosed {
-			return err
-		}
-		return nil
 	}
+	shutdown, cancel := context.WithTimeout(context.Background(), cfg.StopTimeout+5*time.Second)
+	defer cancel()
+	srv.StopSubscriptions()
+	httpDone := make(chan error, 1)
+	go func() { httpDone <- srv.Shutdown(shutdown) }()
+	srv.Engine.Close()
+	srv.Monitor.Close()
+	cleanup := processes.Shutdown(shutdown)
+	// Containers outlive the backend. Only monitoring and log readers stop.
+	cleanup = errors.Join(cleanup, containers.Close(shutdown))
+	eventsErr := srv.CloseEvents(shutdown)
+	httpErr := <-httpDone
+	if httpErr != nil {
+		srv.Close()
+	}
+	return errors.Join(err, cleanup, httpErr, eventsErr)
 }

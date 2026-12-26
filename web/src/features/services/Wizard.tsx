@@ -1,3 +1,5 @@
+import { Links } from "../orchestration/Dependencies";
+import type { Edge } from "../orchestration/useFlow";
 import { Suggestions, Endpoints } from "./Fields";
 import { useState, useEffect, useRef } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
@@ -10,6 +12,8 @@ import {
   Terminal,
   TriangleAlert,
   Network,
+  Container,
+  Globe,
 } from "lucide-react";
 import type { Workspace } from "../../types/workspace";
 import { ApiError } from "../../services/api";
@@ -22,10 +26,12 @@ import {
   command,
   configOf,
   conflicts,
+  endpointProblem,
   mapping,
   type Config,
   type Service,
 } from "./model";
+import { modes } from "../remote/api";
 import { Modal, Options, OrderedValues } from "./common";
 import { DirectoryBrowser } from "./DirectoryBrowser";
 
@@ -41,9 +47,20 @@ type Props = {
   item?: Service;
   close: () => void;
   save: (config: Config) => Promise<void>;
+  containers?: () => void;
+  remote?: () => void;
 };
 
-export default function Wizard({ workspace, items, item, close, save }: Props) {
+export default function Wizard({
+  workspace,
+  items,
+  item,
+  close,
+  save,
+  containers,
+  remote,
+}: Props) {
+  const [links, setLinks] = useState<Edge[]>([]);
   const [step, setStep] = useState(0);
   const body = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -118,6 +135,9 @@ export default function Wizard({ workspace, items, item, close, save }: Props) {
   const config: Config = {
     ...data,
     ...(parsed || { executable: "", arguments: [] }),
+    required_environment_files: data.required_environment_files?.filter((f) =>
+      data.environment_files.includes(f),
+    ),
   };
   const check = useQuery({
     queryKey: ["references", data.working_directory, data.environment_files],
@@ -168,22 +188,8 @@ export default function Wizard({ workspace, items, item, close, save }: Props) {
         return setProblem("Enter a start command for this project.");
     }
     if (step === 2) {
-      const names = new Set<string>();
-      for (const e of data.endpoints) {
-        const key = e.name.trim().toLowerCase();
-        if (!key || names.has(key))
-          return setProblem("Each endpoint needs a unique name.");
-        names.add(key);
-        if (
-          !e.host.trim() ||
-          !Number.isInteger(e.port) ||
-          e.port < 1 ||
-          e.port > 65535
-        )
-          return setProblem("Provide a host and a port between 1 and 65535.");
-        if (e.path && !e.path.startsWith("/"))
-          return setProblem("Endpoint paths must start with /.");
-      }
+      const issue = endpointProblem(data.endpoints);
+      if (issue) return setProblem(issue);
       if (
         data.environment_files.some(
           (v) => !v || v.startsWith("/") || v.split("/").includes(".."),
@@ -202,14 +208,16 @@ export default function Wizard({ workspace, items, item, close, save }: Props) {
     if (pending) return;
     setPending(true);
     try {
-      await save(config);
+      await save(links.length ? { ...config, dependencies: links } : config);
     } catch (err) {
       if (err instanceof ApiError && err.fields) {
         const [key, message] = Object.entries(err.fields)[0];
         setStep(
           ["execution_mode", "working_directory"].includes(key)
             ? 0
-            : /^(endpoints|environment_files|browser_url)/.test(key)
+            : /^(dependencies|endpoints|(required_)?environment_files|browser_url)/.test(
+                  key,
+                )
               ? 2
               : 1,
         );
@@ -279,25 +287,58 @@ export default function Wizard({ workspace, items, item, close, save }: Props) {
           <>
             <div className="sp-field">Execution mode</div>
             <div className="mode-cards">
-              {(["local", "external"] as const).map((mode) => (
+              {(item
+                ? (["local", "external", "remote"] as const)
+                : (["local", "external"] as const)
+              ).map((mode) => (
                 <button
                   key={mode}
                   aria-pressed={mode === data.execution_mode}
                   onClick={() => patch({ execution_mode: mode })}
                 >
-                  {mode === "local" ? <Terminal /> : <Network />}
+                  {mode === "local" ? (
+                    <Terminal />
+                  ) : mode === "remote" ? (
+                    <Globe />
+                  ) : (
+                    <Network />
+                  )}
                   <span>
                     <strong>
-                      {mode === "local" ? "Local Project" : "External Service"}
+                      {mode === "local"
+                        ? "Local Project"
+                        : mode === "remote"
+                          ? "Remote Service"
+                          : "External Service"}
                     </strong>
                     <small>
                       {mode === "local"
                         ? "Configure a local start command."
-                        : "Managed by an IDE or terminal."}
+                        : mode === "remote"
+                          ? "Use the endpoint of a remote environment."
+                          : "Managed by an IDE or terminal."}
                     </small>
                   </span>
                 </button>
               ))}
+              {!item && (
+                <button aria-pressed={false} onClick={containers}>
+                  <Container />
+                  <span>
+                    <strong>Docker Container</strong>
+                    <small>Register existing local containers.</small>
+                  </span>
+                </button>
+              )}
+              {!item && (
+                <button aria-pressed={false} onClick={remote}>
+                  <Globe />
+                  <span>
+                    <strong>Remote Service</strong>
+                    <small>Use an already deployed service.</small>
+                  </span>
+                </button>
+              )}
             </div>
             {input}
             <div className="sp-row">
@@ -501,6 +542,12 @@ export default function Wizard({ workspace, items, item, close, save }: Props) {
         )}
         {step === 2 && (
           <>
+            {!item && (
+              <details>
+                <summary>Dependencies · {links.length}</summary>
+                <Links initial={links} update={setLinks} />
+              </details>
+            )}
             <Endpoints
               values={data.endpoints}
               set={(endpoints) => patch({ endpoints })}
@@ -509,15 +556,31 @@ export default function Wizard({ workspace, items, item, close, save }: Props) {
             <label>
               Browser URL
               <input
-                placeholder="https://localhost:3000"
+                placeholder="http://localhost:3000"
                 className="mono"
                 value={data.browser_url}
+                onKeyDown={(e) => {
+                  if (
+                    e.key === "Tab" &&
+                    !e.shiftKey &&
+                    !e.ctrlKey &&
+                    !e.altKey &&
+                    !e.metaKey &&
+                    !e.currentTarget.value
+                  ) {
+                    e.preventDefault();
+                    patch({ browser_url: "http://localhost:" });
+                  }
+                }}
                 onChange={(e) => patch({ browser_url: e.target.value })}
               />
             </label>
             <div>
               <strong>Environment files</strong>
-              <p>Only paths are saved. Values are never read or loaded.</p>
+              <p>
+                Files are read again at every start. Later files override
+                earlier ones. StackPilot saves only the paths.
+              </p>
             </div>
             {found && found.environment_files.length > 0 && (
               <div className="chips">
@@ -545,6 +608,31 @@ export default function Wizard({ workspace, items, item, close, save }: Props) {
               status={check.data}
               set={(v) => patch({ environment_files: v })}
             />
+            {data.environment_files.some(Boolean) && (
+              <div className="chips">
+                {data.environment_files.filter(Boolean).map((file) => (
+                  <label key={file} className="sp-check">
+                    <input
+                      type="checkbox"
+                      checked={
+                        !!data.required_environment_files?.includes(file)
+                      }
+                      onChange={(e) =>
+                        patch({
+                          required_environment_files: [
+                            ...(data.required_environment_files ?? []).filter(
+                              (f) => f !== file,
+                            ),
+                            ...(e.target.checked ? [file] : []),
+                          ],
+                        })
+                      }
+                    />
+                    Require {file}
+                  </label>
+                ))}
+              </div>
+            )}
           </>
         )}
         {step === 3 && (
@@ -558,7 +646,17 @@ export default function Wizard({ workspace, items, item, close, save }: Props) {
             </div>
             <div className="review">
               {[
-                ["Execution mode", local ? "Local" : "External"],
+                [
+                  "Dependencies",
+                  links
+                    .map(
+                      (d) =>
+                        items.find((n) => n.id === d.target_service_id)?.name,
+                    )
+                    .join(", ") ||
+                    (item ? "Manage in Service Details" : "None"),
+                ],
+                ["Execution mode", modes[data.execution_mode]],
                 ["Working directory", data.working_directory || "None"],
                 ["Start command", command(config) || "Managed externally"],
                 [

@@ -61,6 +61,7 @@ export const protocols: Record<string, string> = {
   amqps: "AMQPS",
   postgresql: "PostgreSQL",
   redis: "Redis / RESP",
+  valkey: "Valkey",
   kafka: "Kafka",
   custom: "Custom",
 };
@@ -89,34 +90,60 @@ export const techIcons: Record<string, typeof Server> = {
 };
 export type Endpoint = {
   id?: string;
+  key?: string;
   name: string;
   protocol: string;
   host: string;
   port: number;
   path: string;
   is_primary: boolean;
+  container_port?: string;
+};
+export type DockerConfig = {
+  engine_id: string;
+  container_id: string;
+  container_name: string;
+  image_reference: string;
+  management_mode: "monitor" | "managed";
+  auto_start: boolean;
+  auto_stop: boolean;
+  stop_timeout_seconds: number | null;
+  collect_logs: boolean;
+  native_health: boolean;
 };
 export type Command = { executable: string; arguments: string[] };
 export type Config = Command & {
+  dependencies?: import("../orchestration/useFlow").Edge[];
   name: string;
   description: string;
   category: string;
   project_type: string;
-  execution_mode: "local" | "external";
+  execution_mode: "local" | "external" | "docker" | "remote";
   working_directory: string;
   environment_files: string[];
+  required_environment_files?: string[];
   endpoints: Endpoint[];
   browser_url: string;
   tags: string[];
   enabled: boolean;
 };
 export type Service = Config & {
+  key?: string;
+  // Only on the effective view of a remote service.
+  availability?: string;
+  docker?: DockerConfig;
+  trusted: boolean;
   id: string;
   workspace_id: string;
   created_at: string;
   updated_at: string;
   directory_missing: boolean;
-  environment_references: { id: string; path: string; exists: boolean }[];
+  environment_references: {
+    id: string;
+    path: string;
+    exists: boolean;
+    required?: boolean;
+  }[];
 };
 export type Detection = Pick<
   Config,
@@ -153,6 +180,7 @@ export const defaults: Config = {
   executable: "",
   arguments: [],
   environment_files: [],
+  required_environment_files: [],
   endpoints: [],
   browser_url: "",
   tags: [],
@@ -172,6 +200,33 @@ export function command(c: Command) {
   return c.executable
     ? [c.executable, ...c.arguments].map(quote).join(" ")
     : "";
+}
+// A short description of what runs, for tables and search.
+export const launch = (s: Service) =>
+  s.docker
+    ? s.docker.container_name + " · " + s.docker.image_reference
+    : s.execution_mode === "remote"
+      ? "Managed remotely"
+      : command(s) || "Managed externally";
+export const controllable = (s: Service) =>
+  s.execution_mode === "local" || s.docker?.management_mode === "managed";
+export function endpointProblem(endpoints: Endpoint[]) {
+  const names = new Set<string>();
+  for (const e of endpoints) {
+    const key = e.name.trim().toLowerCase();
+    if (!key || names.has(key)) return "Each endpoint needs a unique name.";
+    names.add(key);
+    if (
+      !e.host.trim() ||
+      !Number.isInteger(e.port) ||
+      e.port < 1 ||
+      e.port > 65535
+    )
+      return "Provide a host and a port between 1 and 65535.";
+    if (e.path && !e.path.startsWith("/"))
+      return "Endpoint paths must start with /.";
+  }
+  return "";
 }
 export const mapping = (e: Endpoint) =>
   protocols[e.protocol] +
@@ -204,11 +259,16 @@ const item = (id: string) => "services/" + encodeURIComponent(id);
 export const services = {
   list: (id: string, signal: AbortSignal) =>
     request<Service[]>(collection(id), "GET", undefined, signal),
-  create: (id: string, data: Config) =>
-    request<Service>(collection(id), "POST", data),
+  create: (
+    id: string,
+    data: Config & {
+      remote_endpoints?: import("../remote/api").RemoteInput[];
+    },
+  ) => request<Service>(collection(id), "POST", data),
   edit: (id: string, data: Partial<Config>) =>
     request<Service>(item(id), "PATCH", data),
   remove: (id: string) => request<void>(item(id), "DELETE"),
+  openTerminal: (id: string) => request<void>(item(id) + "/terminal", "POST"),
   duplicate: (id: string) => request<Service>(item(id) + "/duplicate", "POST"),
   browse: (path: string, hidden: boolean, signal: AbortSignal) =>
     request<Listing>(

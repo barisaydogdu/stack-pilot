@@ -3,8 +3,12 @@ package workspace
 import (
 	"errors"
 	"path/filepath"
-	"stackpilot/internal/database"
 	"testing"
+	"time"
+
+	"stackpilot/internal/database"
+	"stackpilot/internal/filesystem"
+	"stackpilot/internal/process"
 )
 
 func TestConcurrentPartialUpdates(t *testing.T) {
@@ -14,7 +18,7 @@ func TestConcurrentPartialUpdates(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	s := NewService(NewRepository(db))
+	s := NewService(NewRepository(db), process.New(filesystem.Roots{}, time.Second, 1))
 	name, desc, pin := "Project", "Local", true
 	w, err := s.Create(ctx, Changes{Name: &name})
 	if err != nil {

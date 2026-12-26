@@ -1,5 +1,7 @@
+import { runtime, uptime, type Runtime } from "./runtime";
 import { beforeEach, describe, it, expect, vi } from "vitest";
 import { render, screen, within, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import userEvent from "@testing-library/user-event";
 import { QueryClientProvider, QueryClient } from "@tanstack/react-query";
 import { ActionsContext } from "../workspaces/actions";
@@ -16,6 +18,7 @@ import type { Workspace } from "../../types/workspace";
 
 const app: Service = {
   ...defaults,
+  trusted: false,
   id: "one",
   name: "Main API",
   description: "Local API",
@@ -60,6 +63,7 @@ const detected: Detection = {
   warnings: [],
 };
 beforeEach(() => {
+  vi.spyOn(runtime, "list").mockResolvedValue([idle]);
   vi.spyOn(services, "list").mockResolvedValue([app]);
   vi.spyOn(services, "browse").mockResolvedValue({
     path: "/projects",
@@ -81,11 +85,17 @@ function setup(adding = false) {
     defaultOptions: { queries: { retry: false } },
   });
   render(
-    <QueryClientProvider client={client}>
-      <ActionsContext.Provider value={{ show: vi.fn(), notify }}>
-        <Dashboard workspace={workspace} adding={adding} setAdding={vi.fn()} />
-      </ActionsContext.Provider>
-    </QueryClientProvider>,
+    <MemoryRouter>
+      <QueryClientProvider client={client}>
+        <ActionsContext.Provider value={{ show: vi.fn(), notify }}>
+          <Dashboard
+            workspace={workspace}
+            adding={adding}
+            setAdding={vi.fn()}
+          />
+        </ActionsContext.Provider>
+      </QueryClientProvider>
+    </MemoryRouter>,
   );
   return userEvent.setup();
 }
@@ -246,5 +256,228 @@ describe("Service configuration", () => {
         arguments: ["one", "two words", "", "a'b"],
       }),
     ).toBe("'./start here' one 'two words' '' 'a'\\''b'");
+  });
+});
+
+const idle: Runtime = {
+  service_id: "one",
+  state: "stopped",
+  ownership: "unknown",
+  started_at: null,
+  exited_at: null,
+  pid: null,
+  process_group_id: null,
+  uptime_seconds: null,
+  last_error: null,
+  last_exit_code: null,
+  last_exit_signal: null,
+  restart_required: false,
+  forced: false,
+  stop_requested: false,
+};
+const running: Runtime = {
+  ...idle,
+  state: "running",
+  ownership: "managed",
+  pid: 18234,
+  process_group_id: 18234,
+  uptime_seconds: 147,
+};
+describe("Runtime", () => {
+  it("reviews once, prevents duplicate launch and refreshes the workspace after restart and stop", async () => {
+    const trust = vi.spyOn(runtime, "trust").mockResolvedValue(undefined);
+    let finish!: () => void;
+    const single = vi
+      .spyOn(runtime, "single")
+      .mockImplementation(async (_, op) => {
+        if (op === "start")
+          await new Promise<void>((resolve) => (finish = resolve));
+        const state = op === "stop" ? idle : running;
+        vi.mocked(services.list).mockResolvedValue([{ ...app, trusted: true }]);
+        vi.mocked(runtime.list).mockResolvedValue([state]);
+        return state;
+      });
+    const user = setup();
+    await user.click(
+      await screen.findByRole("button", { name: "Start Main API" }),
+    );
+    expect(screen.getByRole("dialog")).toHaveTextContent("/projects/api");
+    expect(single).not.toHaveBeenCalled();
+    await user.click(button("Trust and Start"));
+    expect(trust).toHaveBeenCalledWith(app);
+    expect(button("Trust and Start")).toBeDisabled();
+    finish();
+    expect(await screen.findByText("18234")).toBeVisible();
+    expect(screen.getByText("2m 27s")).toBeVisible();
+    expect(screen.getByText("Running")).toBeVisible();
+    await user.click(button("Restart Main API"));
+    await waitFor(() => expect(single).toHaveBeenCalledWith("one", "restart"));
+    await waitFor(() => expect(button("Stop Main API")).toBeEnabled());
+    await user.click(button("Stop Main API"));
+    expect(await screen.findByText("Stopped")).toBeVisible();
+    expect(single).toHaveBeenCalledTimes(3);
+    expect(trust).toHaveBeenCalledTimes(1);
+    expect(uptime(3700)).toBe("1h 1m");
+    expect(uptime(null)).toBe("—");
+  });
+  it("shows errors, plain text diagnostics, retry and restart required", async () => {
+    vi.mocked(services.list).mockResolvedValue([{ ...app, trusted: true }]);
+    vi.mocked(runtime.list).mockResolvedValue([
+      {
+        ...idle,
+        state: "failed",
+        last_error: "Exited with code 7",
+        last_exit_code: 7,
+        stderr: "<b>error</b>",
+      },
+    ]);
+    const retry = vi.spyOn(runtime, "single").mockImplementation(async () => {
+      vi.mocked(runtime.list).mockResolvedValue([
+        { ...running, restart_required: true },
+      ]);
+      return running;
+    });
+    const user = setup();
+    await user.click(await screen.findByText("View Error"));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveTextContent("Exited with code 7");
+    expect(dialog).toHaveTextContent("<b>error</b>");
+    await user.click(button("Retry"));
+    await waitFor(() => expect(retry).toHaveBeenCalledWith("one", "start"));
+    expect(await screen.findByText(/Restart required to apply/)).toBeVisible();
+    expect(button("Copy PID")).toBeInTheDocument();
+  });
+  it("keeps disabled managed services stoppable and hides external actions", async () => {
+    vi.mocked(services.list).mockResolvedValue([
+      { ...app, enabled: false },
+      { ...app, id: "two", name: "IDE", execution_mode: "external" },
+    ]);
+    vi.mocked(runtime.list).mockResolvedValue([
+      running,
+      { ...idle, service_id: "two", state: "unknown", ownership: "external" },
+    ]);
+    setup();
+    expect(
+      await screen.findByRole("button", { name: "Stop Main API" }),
+    ).toBeEnabled();
+    expect(
+      screen.queryByRole("button", { name: "Restart Main API" }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: /^(Stop|Start|Restart) IDE/ }),
+    ).toBeNull();
+    expect(button("Start All")).toBeDisabled();
+  });
+  it("targets selected records and reports independent workspace results", async () => {
+    vi.mocked(services.list).mockResolvedValue([{ ...app, trusted: true }]);
+    const bulk = vi
+      .spyOn(runtime, "bulk")
+      .mockResolvedValue([{ service_id: "one", result: "started" }]);
+    const user = setup();
+    await user.click(await screen.findByLabelText("Select Main API"));
+    await user.click(button("Start Selected"));
+    await waitFor(() =>
+      expect(bulk).toHaveBeenCalledWith("id", "start", ["one"]),
+    );
+    expect(await screen.findByText("1 requested")).toBeVisible();
+    await user.click(button("Restart All"));
+    await waitFor(() =>
+      expect(bulk).toHaveBeenCalledWith("id", "restart", undefined),
+    );
+  });
+  it("shows unavailable instead of inventing a stopped state", async () => {
+    vi.mocked(runtime.list).mockRejectedValue(new Error("offline"));
+    setup();
+    expect(await screen.findByText("Runtime unavailable")).toBeVisible();
+    expect(screen.queryByText("Stopped")).toBeNull();
+    expect(button("Start All")).toBeDisabled();
+  });
+});
+
+describe("Readiness and dependencies", () => {
+  function withGraph(health: string) {
+    const external: Service = {
+      ...app,
+      id: "outside",
+      execution_mode: "external",
+      name: "Dev cache",
+      endpoints: [
+        {
+          id: "socket",
+          host: "127.0.0.1",
+          port: 6380,
+          protocol: "redis",
+          is_primary: true,
+          path: "",
+          name: "RESP",
+        },
+      ],
+    };
+    vi.mocked(services.list).mockResolvedValue([app, external]);
+    vi.mocked(runtime.list).mockResolvedValue([
+      running,
+      {
+        ...idle,
+        service_id: "outside",
+        state: "unknown",
+        ownership: "external",
+      },
+    ]);
+    const graph = {
+      checks: { socket: { id: "ping", type: "redis", enabled: true } },
+      dependencies: [
+        {
+          id: "link",
+          source_service_id: app.id,
+          target_service_id: external.id,
+          target_endpoint_id: "socket",
+          startup_condition: "ready",
+          enabled: true,
+          relationship_type: "required",
+          startup_timeout_ms: 30000,
+          auto_start: false,
+        },
+      ],
+    };
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+      const path = String(url);
+      return Response.json(
+        path.endsWith("/graph")
+          ? graph
+          : path.endsWith("/health")
+            ? { socket: { state: health } }
+            : path.endsWith("/metrics")
+              ? { services: [] }
+              : path.endsWith("/git")
+                ? { repositories: [] }
+                : [],
+      );
+    });
+    return setup();
+  }
+  it("separates dependency degradation from a running process", async () => {
+    const user = withGraph("unhealthy");
+    await user.click(
+      await screen.findByRole("button", { name: "Degraded · 0/1 ready" }),
+    );
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByRole("combobox", { name: "Relationship" })).toHaveValue(
+      "required",
+    );
+    expect(dialog.getByRole("checkbox", { name: /Auto-start/ })).toBeDisabled();
+    expect(
+      dialog.getByRole("combobox", { name: "Startup condition" }),
+    ).toHaveValue("ready");
+    expect(dialog.queryByRole("checkbox", { name: /Main API/ })).toBeNull();
+  });
+  it("opens the protocol check from a health cell", async () => {
+    const user = withGraph("healthy");
+    await screen.findByText("1/1 ready");
+    await user.click(button("healthy"));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveTextContent("Redis / Valkey PING");
+    expect(
+      within(dialog).getByRole("button", { name: "Test Connection" }),
+    ).toBeEnabled();
   });
 });

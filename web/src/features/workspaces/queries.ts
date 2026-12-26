@@ -1,3 +1,4 @@
+import { runtime } from "../services/runtime";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../services/api";
 import type { Workspace } from "../../types/workspace";
@@ -34,10 +35,13 @@ export function useWorkspaceMutation<T>(
     },
   });
 }
-export function useDeleteWorkspace() {
+export function useDeleteWorkspace(stop = false) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: api.remove,
+    mutationFn: async (id: string) => {
+      if (stop) await runtime.bulk(id, "stop");
+      return api.remove(id);
+    },
     onSuccess: (_, id) => {
       // An open detail is discarded on unmount after navigation.
       client.removeQueries({ queryKey: keys.detail(id), type: "inactive" });

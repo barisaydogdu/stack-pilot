@@ -5,13 +5,16 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"errors"
-	"stackpilot/internal/service"
 	"strings"
 	"time"
 
 	"golang.org/x/text/cases"
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
+
+	"stackpilot/internal/events"
+	"stackpilot/internal/process"
+	"stackpilot/internal/service"
 )
 
 type Repository struct{ db *sql.DB }
@@ -141,8 +144,16 @@ func (r *Repository) update(ctx context.Context, id string, change func(*Workspa
 	return w, tx.Commit()
 }
 
-func (r *Repository) delete(ctx context.Context, id string) error {
-	result, err := r.db.ExecContext(ctx, "DELETE FROM workspaces WHERE id=?", id)
+func (r *Repository) delete(ctx context.Context, id string, runtime *process.Manager) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err = runtime.CheckIdle("", id); err != nil {
+		return err
+	}
+	result, err := tx.ExecContext(ctx, "DELETE FROM workspaces WHERE id=?", id)
 	if err != nil {
 		return err
 	}
@@ -150,10 +161,17 @@ func (r *Repository) delete(ctx context.Context, id string) error {
 	if err == nil && count == 0 {
 		return ErrNotFound
 	}
+	if err != nil {
+		return err
+	}
+	if err = tx.Commit(); err == nil {
+		runtime.Forget("", id)
+		runtime.Logs.Hub.Publish(events.Identity{Workspace: id}, "workspace.removed", nil, 0)
+	}
 	return err
 }
 
-func (r *Repository) duplicate(ctx context.Context, id string) (Workspace, error) {
+func (r *Repository) duplicate(ctx context.Context, id string, runtime *process.Manager) (Workspace, error) {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Workspace{}, err
@@ -182,5 +200,18 @@ func (r *Repository) duplicate(ctx context.Context, id string) (Workspace, error
 	if err = service.CopyWorkspace(ctx, tx, id, w.ID); err != nil {
 		return Workspace{}, err
 	}
-	return w, tx.Commit()
+	if err = tx.Commit(); err != nil {
+		return Workspace{}, err
+	}
+	runtime.Logs.Hub.Publish(events.Identity{Workspace: w.ID}, "workspace.duplicated", nil, 0)
+	return w, nil
+}
+
+// Insert validates and writes a workspace inside the caller's transaction.
+func Insert(ctx context.Context, tx *sql.Tx, c Changes) (Workspace, error) {
+	w, err := prepare(c)
+	if err != nil {
+		return w, err
+	}
+	return w, insertWorkspace(ctx, tx, w)
 }

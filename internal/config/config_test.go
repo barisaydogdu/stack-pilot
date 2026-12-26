@@ -40,3 +40,56 @@ func TestXDG(t *testing.T) {
 		}
 	}
 }
+
+func TestRuntimeConfigAndToken(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("STACKPILOT_PORT", "")
+	t.Setenv("STACKPILOT_PARALLEL_STARTS", "3")
+	t.Setenv("STACKPILOT_STOP_TIMEOUT", "750ms")
+	c, err := Load()
+	if err != nil || c.Parallel != 3 || c.StopTimeout.String() != "750ms" {
+		t.Fatal(c, err)
+	}
+	if err = os.Mkdir(c.ConfigDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	first, err := c.Token()
+	if err != nil || len(first) < 26 {
+		t.Fatal("token creation", err)
+	}
+	again, err := c.Token()
+	if err != nil || first != again {
+		t.Fatal("token persistence", err)
+	}
+	if err = os.Chmod(filepath.Join(c.ConfigDir, "api-token"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = c.Token(); err == nil {
+		t.Fatal("accepted readable token")
+	}
+	t.Setenv("STACKPILOT_STOP_TIMEOUT", "0s")
+	if _, err = Load(); err == nil {
+		t.Fatal("zero stop timeout")
+	}
+	t.Setenv("STACKPILOT_STOP_TIMEOUT", "")
+	t.Setenv("STACKPILOT_PARALLEL_STARTS", "-1")
+	if _, err = Load(); err == nil {
+		t.Fatal("negative parallelism")
+	}
+}
+
+func TestLogLimits(t *testing.T) {
+	t.Setenv("STACKPILOT_LOG_ENTRIES", "30")
+	t.Setenv("STACKPILOT_LOG_SERVICE_MIB", "2")
+	t.Setenv("STACKPILOT_LOG_GLOBAL_MIB", "12")
+	cfg, err := Load()
+	if err != nil || cfg.Logs.Count != 30 || cfg.Logs.ServiceBytes != 2<<20 || cfg.Logs.GlobalBytes != 12<<20 {
+		t.Fatal(cfg.Logs, err)
+	}
+	t.Setenv("STACKPILOT_LOG_ENTRIES", "0")
+	if _, err = Load(); err == nil {
+		t.Fatal("zero retention")
+	}
+}

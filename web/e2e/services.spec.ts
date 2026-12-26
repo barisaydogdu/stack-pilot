@@ -21,8 +21,9 @@ async function inspect(page: Page, stage: string) {
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
     ).toBe(true);
+    // The service table scrolls sideways. Its row actions stay pinned.
     const clipped = await page
-      .locator("button:visible")
+      .locator("button:visible:not(.service-table thead button)")
       .evaluateAll((elements) =>
         elements
           .filter(
@@ -125,6 +126,7 @@ test("configure four local projects and persist across restart", async ({
         .fill(i ? "8080" : "5173");
     }
     if (i === 1) {
+      await dialog.getByLabel("Browser URL").fill("http://localhost:8080/docs");
       await button("Add Endpoint").click();
       await dialog.getByLabel("Endpoint name").last().fill("Internal RPC");
       await dialog.getByLabel("Protocol").last().selectOption("grpc");
@@ -138,7 +140,50 @@ test("configure four local projects and persist across restart", async ({
     await button("Save Service").click();
     await expect(rows).toHaveCount(i + 1);
   }
+  const addresses = rows
+    .filter({ hasText: "main-api" })
+    .getByRole("cell")
+    .filter({ hasText: "http://localhost:8080/docs" });
+  await expect(addresses).toContainText("APIhttp://127.0.0.1:8080");
+  await expect(addresses).toContainText("gRPC127.0.0.1:50051");
+  await expect(addresses).toContainText("Browserhttp://localhost:8080/docs");
   await inspect(page, "dashboard");
+  // Exercise the menu without opening a desktop application on the test host.
+  await page.route("**/services/*/terminal", (route) =>
+    route.fulfill({
+      status: 503,
+      json: { error: { message: "Terminal unavailable in this session" } },
+    }),
+  );
+  await button("Service actions for main-api").click();
+  const terminal = page.getByRole("menuitem", { name: "Open Terminal" });
+  await expect(terminal).toHaveAttribute("title", api);
+  const opening = page.waitForRequest((r) => r.url().endsWith("/terminal"));
+  await terminal.click();
+  const request = await opening;
+  expect(request.method()).toBe("POST");
+  expect(request.postData()).toBeNull();
+  await expect(
+    page.getByText("Terminal unavailable in this session"),
+  ).toBeVisible();
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await button("Service URLs").click();
+  const http = "MAIN_API_URL=http://127.0.0.1:8080";
+  await expect(dialog.getByText(http, { exact: true })).toBeVisible();
+  await expect(dialog.getByText("gRPC", { exact: true })).toBeVisible();
+  await expect(dialog.getByText(/No address configured/)).toHaveCount(2);
+  await button("Copy " + http).click();
+  const clipboard = () => page.evaluate(() => navigator.clipboard.readText());
+  await expect.poll(clipboard).toBe(http);
+  await button("Copy all").click();
+  await expect
+    .poll(async () => (await clipboard()).split("\n").sort())
+    .toEqual([
+      "MAIN_API_ADDR=127.0.0.1:50051",
+      http,
+      "WEBAPP_URL=http://127.0.0.1:5173",
+    ]);
+  await button("Done").click();
   await button("main-api").click();
   await expect(dialog.getByText("make run dev")).toBeVisible();
   await inspect(page, "drawer");
@@ -261,10 +306,35 @@ test("manual External service, validation, filtering and enablement", async ({
   await command.clear();
   expect(await top()).toBe(initialTop);
   await button("Next").click();
+  const browserUrl = dialog.getByLabel("Browser URL");
+  await browserUrl.press("Shift+Tab");
+  await expect(browserUrl).not.toBeFocused();
+  await expect(browserUrl).toHaveValue("");
+  await browserUrl.press("Tab");
+  await expect(browserUrl).toBeFocused();
+  await expect(browserUrl).toHaveValue("http://localhost:");
+  await page.keyboard.type("8080");
+  await page.keyboard.press("Tab");
+  await expect(browserUrl).not.toBeFocused();
+  await expect(browserUrl).toHaveValue("http://localhost:8080");
   await button("Next").click();
+  await expect(dialog.getByText("http://localhost:8080")).toBeVisible();
   await button("Save Service").click();
   await expect(page.locator("tbody")).toContainText("Managed externally");
+  await expect(page.getByTitle("Browser URL: 8080")).toHaveText("8080");
+  await expect(
+    page.locator("tbody").getByText("Browser", { exact: true }),
+  ).toBeVisible();
+  await button("Service URLs").click();
+  await expect(dialog.getByText("Browser", { exact: true })).toBeVisible();
+  await expect(
+    dialog.getByText("IDE_WORKER_URL=http://localhost:8080"),
+  ).toBeVisible();
+  await button("Done").click();
   await button("Service actions for IDE worker").click();
+  await expect(
+    page.getByRole("menuitem", { name: "Open Terminal" }),
+  ).toHaveCount(0);
   await page.getByRole("menuitem", { name: "Disable" }).click();
   await expect(page.locator("tbody")).toContainText("Disabled");
   await button("Service actions for IDE worker").click();
@@ -274,14 +344,201 @@ test("manual External service, validation, filtering and enablement", async ({
   await expect(page.getByText("No matching services")).toBeVisible();
   await button("Clear filters").click();
   await button("Columns").click();
-  await page.getByRole("menuitemcheckbox", { name: "Start Command" }).click();
+  await page
+    .getByRole("menuitemcheckbox", { name: "Command / Container" })
+    .click();
   await page.keyboard.press("Escape");
   await expect(
-    page.getByRole("columnheader", { name: "Start Command" }),
+    page.getByRole("columnheader", { name: "Command / Container" }),
   ).toHaveCount(0);
   await button("IDE worker").focus();
   await page.keyboard.press("Enter");
   await expect(dialog.getByText("No endpoints")).toBeVisible();
+  await button("Edit Service").click();
+  await button("Next").click();
+  await dialog.getByLabel("Service name").fill("Payment-api");
+  await button("Next").click();
+  await button("Next").click();
+  await button("Save Service").click();
+  await button("Service URLs").click();
+  await expect(
+    dialog.getByText("PAYMENT_API_URL=http://localhost:8080"),
+  ).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
+});
+
+test("manage real make, Go and npm groups across reload, tab close and shutdown", async ({
+  page,
+  backend,
+  context,
+}) => {
+  test.setTimeout(150000);
+  const { createServer } = await import("node:net");
+  async function freePort() {
+    const socket = createServer();
+    await new Promise<void>((resolve) =>
+      socket.listen(0, "127.0.0.1", resolve),
+    );
+    const address = socket.address();
+    if (!address || typeof address === "string") throw Error("No test port");
+    await new Promise<void>((resolve) => socket.close(() => resolve()));
+    return address.port;
+  }
+  const goPort = await freePort();
+  let nodePort = await freePort();
+  while (nodePort === goPort) nodePort = await freePort();
+  const files: Record<string, string> = {
+    "api/go.mod": "module example/api\n\ngo 1.26\n",
+    "api/main.go": `package main
+import ("net/http";"os";"fmt";"log")
+func main(){
+ http.HandleFunc("/",func(w http.ResponseWriter,r *http.Request){fmt.Fprint(w,os.Getpid())})
+ log.Fatal(http.ListenAndServe("127.0.0.1:${goPort}",nil))
+}`,
+    "api/Makefile":
+      '.PHONY: run dev\nrun:\n\t@test "$(MAKECMDGOALS)" = "run dev"\n\tgo run .\ndev:\n\t@:\n',
+    "web/package.json": JSON.stringify({
+      name: "web",
+      scripts: { dev: "node serve.cjs" },
+    }),
+    "web/serve.cjs": `require("node:http").createServer((req,res)=>res.end(String(process.pid))).listen(${nodePort},"127.0.0.1")`,
+  };
+  for (const name of ["api", "web"]) mkdirSync(join(backend.root, name));
+  for (const [path, body] of Object.entries(files))
+    writeFileSync(join(backend.root, path), body);
+  const response = async (port: number) => {
+    try {
+      return Number(
+        await (
+          await fetch("http://127.0.0.1:" + port, {
+            signal: AbortSignal.timeout(1000),
+          })
+        ).text(),
+      );
+    } catch {
+      return 0;
+    }
+  };
+  const gone = (pid: number) => {
+    expect(pid).toBeGreaterThan(1);
+    expect(() => process.kill(pid, 0)).toThrow(/ESRCH/);
+  };
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true }).first();
+  const dialog = page.getByRole("dialog");
+  await page.goto("/");
+  await button("New Workspace").click();
+  await dialog.getByPlaceholder("My Workspace").fill("Native");
+  await dialog.getByLabel(/Root Directory/).fill(backend.root);
+  await button("Create Workspace").click();
+  await expect(page.getByText("No services configured")).toBeVisible();
+  async function register(name: string, cmd: string) {
+    await button("Add Service").click();
+    await button("Browse").click();
+    await page
+      .getByRole("dialog", { name: "Select Directory" })
+      .getByRole("button", { name, exact: true })
+      .click();
+    await button("Select Directory").click();
+    await expect(dialog.getByText(/project detected/)).toBeVisible();
+    await button("Next").click();
+    await dialog.getByLabel("Service name").fill(name);
+    await dialog.getByLabel("Start command", { exact: true }).fill(cmd);
+    await button("Next").click();
+    await button("Next").click();
+    await button("Save Service").click();
+    await expect(button("Start " + name)).toBeEnabled();
+  }
+  await register("api", "make run dev");
+  await button("Start api").click();
+  await expect(dialog).toContainText("make run dev");
+  await button("Trust and Start").click();
+  const row = page.locator("tbody tr").first();
+  await expect(row).toContainText("Running");
+  await expect
+    .poll(() => response(goPort), { timeout: 70000 })
+    .toBeGreaterThan(1);
+  const child = await response(goPort);
+  const leader = Number(await row.locator("td").nth(-2).innerText());
+  expect(leader).toBeGreaterThan(1);
+  await expect(row.locator("td").nth(-5)).toHaveText(/[1-9]\d*s/);
+  await page.reload();
+  await expect(row).toContainText(String(leader));
+  await button("api").click();
+  await expect(dialog).toContainText("Runtime");
+  await expect(dialog).toContainText(String(leader));
+  await button("Restart").click();
+  await expect(dialog.getByText(String(leader), { exact: true })).toHaveCount(
+    0,
+  );
+  await expect.poll(() => response(goPort)).toBeGreaterThan(1);
+  expect(await response(goPort)).not.toBe(child);
+  gone(leader);
+  gone(child);
+  await page.keyboard.press("Escape");
+  await register("web", "npm run dev");
+  await button("Start All").click();
+  await button("Trust and Start").click();
+  await expect(page.getByText("2 Running")).toBeVisible();
+  await expect.poll(() => response(nodePort)).toBeGreaterThan(1);
+  const pids = [await response(goPort), await response(nodePort)];
+  await inspect(page, "runtime");
+  const url = page.url();
+  await page.close();
+  expect(await response(goPort)).toBe(pids[0]);
+  page = await context.newPage();
+  await page.goto(url);
+  await expect(page.getByText("2 Running")).toBeVisible();
+  await button("Stop All").click();
+  await expect(page.getByText("2 Stopped", { exact: true })).toBeVisible();
+  for (const pid of pids) gone(pid);
+  for (const port of [goPort, nodePort]) expect(await response(port)).toBe(0);
+  await button("Start All").click();
+  for (const port of [goPort, nodePort])
+    await expect.poll(() => response(port)).toBeGreaterThan(1);
+  await backend.restart();
+  for (const port of [goPort, nodePort]) expect(await response(port)).toBe(0);
+  await page.reload();
+  await button("Start All").click();
+  await expect(page.getByText("2 Running")).toBeVisible();
+  for (const port of [goPort, nodePort])
+    await expect.poll(() => response(port)).toBeGreaterThan(1);
+  await button("api").click();
+  await button("Remove Service").click();
+  await button("Stop and Remove").click();
+  await expect(page.locator("tbody tr")).toHaveCount(1);
+  expect(await response(goPort)).toBe(0);
+  expect(await response(nodePort)).toBeGreaterThan(1);
+  await button("Actions for Native").click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  await button("Delete Workspace").click();
+  await button("Stop All and Delete").click();
+  await expect(page).toHaveURL(/\/workspaces$/);
+  expect(await response(nodePort)).toBe(0);
+  for (const [path, body] of Object.entries(files))
+    expect(readFileSync(join(backend.root, path), "utf8")).toBe(body);
+});
+
+test("unlock from the local token file and reject a stale token", async ({
+  page,
+  backend,
+}) => {
+  await page.goto("/workspaces");
+  await page.evaluate(() =>
+    sessionStorage.setItem("stackpilot-token", "stale"),
+  );
+  await page.reload();
+  const input = page.getByLabel("Local API token");
+  await expect(input).toBeVisible();
+  await input.fill(
+    readFileSync(
+      join(backend.root, "config/stackpilot/api-token"),
+      "utf8",
+    ).trim(),
+  );
+  await page.getByRole("button", { name: "Unlock" }).click();
+  await expect(
+    page.getByRole("button", { name: "New Workspace" }).first(),
+  ).toBeVisible();
 });

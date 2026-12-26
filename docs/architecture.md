@@ -4,7 +4,7 @@
 
 The Go executable delegates startup and shutdown to internal/app. Configuration resolves XDG directories and the loopback port. The database package opens SQLite and applies embedded numbered SQL migrations transactionally. The server composes Chi middleware and routes. The workspace handler decodes HTTP input and maps domain errors, the service validates changes and implements operations, and the repository uses parameterized database/sql calls with request contexts.
 
-A browser on Vite sends same-origin /api requests through its loopback proxy. React Router selects the page. TanStack Query caches the typed client's responses. Mutations invalidate workspace data. React Hook Form and Zod provide immediate feedback. Browser storage holds only appearance preferences. No service runtime exists here.
+A browser on Vite sends same-origin /api requests through its loopback proxy. React Router selects the page. TanStack Query caches the typed client's responses. Mutations invalidate workspace data. React Hook Form and Zod provide immediate feedback. Browser storage holds appearance preferences and a tab-scoped local token. The backend owns service runtime.
 
 SQLite stores applied versions in schema_migrations and workspace records in workspaces. The text primary key is the future foreign key target. Names have a unique case-insensitive key. Description, root_directory, icon and color are strings. is_pinned is constrained to 0 or 1. created_at, updated_at and nullable last_opened_at use UTC. Opening is an explicit POST. Deletion touches only the row.
 
@@ -12,7 +12,7 @@ SQLite stores applied versions in schema_migrations and workspace records in wor
 
 The migration runner sorts zero-padded SQL filenames and records each applied filename inside the same transaction. SQLite uses one connection with foreign keys, a five-second busy timeout and immediate write transactions. Partial updates read and change the current record in one transaction. Fixed-width UTC timestamps sort chronologically. A unique Unicode case-folded name_key prevents collisions even during concurrent creation. Indexes cover default and creation ordering.
 
-Chi middleware accepts configured loopback hosts and local browser origins, adds a request ID, logs structured status and timing, recovers panics and limits JSON bodies to 32 KiB. The HTTP server allows five seconds for headers, ten for reads, fifteen for writes and sixty for idle connections. SIGINT and SIGTERM start a five-second shutdown window before database closure.
+Chi middleware accepts configured loopback hosts and local browser origins, adds a request ID, logs structured status and timing, recovers panics and limits JSON bodies to 32 KiB. The HTTP server allows five seconds for headers, ten for reads, 180 for writes, including synchronous bulk operations, and sixty for idle connections. SIGINT and SIGTERM start coordinated HTTP and process shutdown before database closure.
 
 | Method and path under `/api/v1` | Successful response |
 | --- | --- |
@@ -81,15 +81,49 @@ Optional fields include `description` and `browser_url`. Responses include `dire
 - `internal/discovery` considers up to 2,048 root entries. Go detection reads the module name, parses package clauses and checks up to 48 entries under `cmd` and 64 entries per candidate directory. Migration-named entry points are excluded from standard recommendations. Select monorepo subprojects directly. No recursive dependency scan occurs. Metadata reads are limited to 256 KiB each and 4 MiB in total. Symlinks, hard-linked metadata and non-regular files are skipped.
 - Make inspection prefers GNUmakefile, then Makefile. It extracts up to 128 simple literal targets and prioritizes development names. Includes, generated rules, variable expansion, conditional semantics and recipes are not evaluated. A suggestion is not a guarantee that a command will work. Targets remain independent.
 - Node discovery uses packageManager or npm, pnpm, Yarn and Bun lockfiles, script names and dependency keys. It recognizes Next.js, Nuxt, React and Vue. Other markers include requirements.txt, pyproject.toml, Maven and Gradle files, .csproj, .sln, Cargo.toml, Dockerfile, Compose files and shell scripts. Only explicit port hints such as development flags and EXPOSE are suggested.
-- Discovery lists common environment filenames without opening them. Relative file references may include subdirectories such as `config/.env`. Existence is computed independently. Values are never imported, logged or injected.
-- `internal/command` tokenizes literal single-line commands, preserving quotes' grouping, escapes, empty arguments and order. Unsupported shell operators, redirections, substitutions and expansions fail validation. Simple commands are never wrapped in a shell. No executable lookup or launch occurs.
+- Discovery lists common environment filenames without opening them. Relative file references may include subdirectories such as `config/.env`. Existence is computed independently. Discovery never reads their values. A launch reads the files that a service references, see [environment management](environment-management.md).
+- `internal/command` tokenizes literal single-line commands, preserving quotes' grouping, escapes, empty arguments and order. Unsupported shell operators, redirections, substitutions and expansions fail validation. Simple commands are never wrapped in a shell. Parsing performs no executable lookup or launch.
 
-## Future runtime boundaries
+## Phase 3 native lifecycle
+
+The application constructs one [process manager](process-management.md). The service layer converts saved records into launch snapshots and coordinates actions. Workspace and service deletes check the same registry inside write transactions. Migration 003 adds a default-off trusted flag and an invalidation trigger. No runtime PID, output or state is persisted.
+
+HTTP data routes except GET /health require `Authorization: Bearer <token>` with the private XDG config token. The proxy checks its incoming host before rewriting Host. The backend checks Host and Origin, uses constant-time token comparison and serves no permissive CORS headers. The browser explicitly attaches the header. There are no ambient authentication cookies. Use the same /api/v1 prefix as above.
+
+| Method and path | Contract |
+| --- | --- |
+| POST /services/{id}/trust | Send the saved `updated_at` in a JSON object after review. Returns 204 or a conflict on a stale version. |
+| POST /services/{id}/start | Empty body. Returns the current runtime snapshot, including for an already running instance. |
+| POST /services/{id}/stop | Empty body. Waits for group cleanup, safe when already stopped. |
+| POST /services/{id}/restart | Empty body. Waits for cleanup and reloads configuration. Starts an idle service once. |
+| GET /services/{id}/runtime | Snapshot with recent diagnostics |
+| GET /workspaces/{id}/runtime | Snapshot array. Optional `?details=serviceID` includes diagnostics for the open drawer only. |
+| POST /workspaces/{id}/start, /stop or /restart | Empty body. Returns per-service outcomes for the workspace. |
+| POST /workspaces/{id}/services/actions | Send `{"action":"start","service_ids":["id1","id2"]}`. Start, stop and restart use lowercase keys. IDs must be distinct and belong to the workspace. |
+
+Lifecycle successes use 200 with synchronous results. Bulk entries contain `service_id`, `result` and an optional message. A started result confirms launch. A later exit can change the next snapshot. Invalid selections and launch errors use 422, missing records 404, state or trust conflicts 409 and shutdown 503. An independent failure in a valid batch appears in its result array. Lifecycle endpoints never accept command fields.
+
+A snapshot contains `service_id`, `state`, `ownership`, `pid`, `process_group_id`, `started_at`, `exited_at`, `uptime_seconds`, `last_exit_code`, `last_exit_signal`, `last_error`, `stop_requested`, `forced` and `restart_required`. Unavailable measurements are null. Detail responses may include `stdout` and `stderr`. TanStack Query loads initial state and reconciles WebSocket updates. Visible workspace polling is a fallback. Selecting a drawer changes the details parameter. Abort signals cancel superseded reads. Mutations invalidate runtime and configuration queries.
+
+## Phase 4 live events and logs
+
+The composition root builds one `internal/events.Hub` and an `internal/logstream.Store` with limits from XDG-aware application configuration. The native manager binds an execution identity to each launch. The existing pipe readers feed the store. Committed service changes and process transitions publish through the same hub. Chi serves the WebSocket upgrade and log snapshots. No schema migration or external broker is needed.
+
+| Authenticated GET under /api/v1 | Contract |
+| --- | --- |
+| /events | [WebSocket v1](websocket-protocol.md) with explicit scope replacement and heartbeat |
+| /workspaces/{id}/logs | Workspace history and filtered export |
+| /services/{id}/logs | Retained launches of one service |
+| /logs | Explicit global scope with optional workspace filter |
+
+See [queue ownership and shutdown](realtime-events.md) and [retention, cursors and privacy](log-management.md). Runtime responses add instance_id, revision and execution_id when assigned. The React shell owns the connection. The workspace dock and dedicated pages share virtualized log components and keep log batches out of the application query cache.
+
+## Runtime boundaries
 
 | Concept | Responsibility | Phase |
 | --- | --- | --- |
 | Service category | Describes the role, independent of deployment | 2 |
-| Execution mode | Chooses native, container, Compose, external or debug lifecycle | 2, 3, 6, 7 |
+| Execution mode | Chooses native, existing container or external lifecycle | 2, 3, 6 |
 | Communication protocol | Describes traffic at a connection or endpoint | 2 |
 | Network endpoint | Named address, port, protocol, settings and optional probe | 2, 5 |
 | Dependency relationship | Directs connections and optionally gates startup | 5 |
@@ -99,8 +133,67 @@ Optional fields include `description` and `browser_url`. Responses include `dire
 
 For example, Main API can run as one native Go process with HTTP API at localhost:8080, gRPC at localhost:50051, WebSocket at localhost:8090 and HTTP Metrics at localhost:9090. A running process may have an unavailable gRPC endpoint. A worker can have no listening socket.
 
-## Planned startup and probe matrix
+## Phase 5 orchestration
 
-A source selects a target service and endpoint, protocol, connection configuration, environment mapping, requirement, startup condition and readiness timeout. Keep the communication graph separate. Only required links with blocking conditions enter the startup graph, with the prerequisite scheduled before the dependent. If A waits on B and B calls A without a gate, start B first. If both require the other ready, report the cycle. Optional links never block. Surface their failures as warnings or degraded health.
+The composition root attaches an orchestrator to the authenticated Chi router and wires explicit lifecycle admission and atomic link persistence into the existing service manager. The manager still delegates native lifecycle calls to the sole process registry. The application stops orchestration and monitoring before native shutdown. Migration 004 stores relationships and per-endpoint checks. Plans, execution claims, samples and operations live in memory.
 
-Phase 5 probes include HTTP health endpoints, TCP connectivity, the gRPC Health Checking Protocol, WebSocket handshake, PostgreSQL `SELECT 1`, Redis and Valkey `PING`, RabbitMQ AMQP connection and channel checks, process existence, worker heartbeat and custom checks. Phase 6 adds Docker health status. Configure checks explicitly without assuming HTTP. Phase 7 observes external endpoints, waits for readiness and releases dependents. Only owned processes receive lifecycle commands.
+- [Dependency engine](dependency-engine.md) covers graph direction, validation, copies, HTTP resources and DFS postorder.
+- [Orchestration](orchestration.md) covers scheduling, command review, per-execution claims, partial startup, reverse shutdown and operation routes.
+- [Probe matrix](health-checks.md) covers process gates, HTTP, TCP, gRPC, WebSocket, PostgreSQL, Redis, Valkey and RabbitMQ. A worker can use Running without a health check.
+- [Real-time events](realtime-events.md) covers cache invalidation and reconnect. The dashboard uses the existing log dock and service drawer.
+
+An interactive graph is planned for Phase 10.
+
+## Phase 6 containers
+
+`internal/docker` is a second runtime beside `internal/process`. It holds the only Docker client, one event reader and one log reader per collected container. It caches a snapshot per physical container and publishes through the existing event hub and log store. Both runtimes return the same status type, so the API, health engine, planner and viewer have one model.
+
+- The service manager selects the runtime by execution mode. It stores registrations from migration 005 and enforces permissions. The docker package never reads SQLite. It receives targets through a small store interface.
+- The orchestrator reserves resources instead of services. A native service is its own resource. Services that register one container share a resource across workspaces.
+- Inspections carry a ticket. An older response cannot replace a newer state. A committed lifecycle call finishes and is observed even if the browser disconnects.
+- Shutdown closes the event and log readers after native processes stop. It issues no container lifecycle call.
+- The app starts normally when no engine exists. Connection attempts run in the background with bounded backoff.
+
+See [Docker integration](docker-integration.md) for behavior and limits.
+
+## Phase 7 environments and profiles
+
+Four packages were added to the monolith. None of them starts a process.
+
+- `internal/environment` holds variable storage, the dotenv parser and the resolver. The resolver is a pure function of ordered layers and a secret lookup. It returns values, masked entries, problems and fingerprints.
+- `internal/secrets` stores values in the system keyring or in memory. SQLite holds references only.
+- `internal/profile` stores profiles as differences from saved services.
+- `internal/portable` converts a workspace to and from [stackpilot.yaml](workspace-configuration.md) through the normal validation.
+
+The service manager resolves the environment while it holds the start reservation and passes a complete private list to the process manager. A failure returns before a process exists. The orchestrator overlays the profile on the saved graph, builds a transition from the ordinary startup plan and runs it with the existing scheduler. There is no second lifecycle or dependency engine.
+
+Migration 006 adds `environment_variables`, `secret_references`, `profiles`, `profile_services` and `workspace_settings`, plus a required flag on file references. Values, fingerprints and runtime overrides are never stored. The applied profile is stored, its processes are not.
+
+See [environment management](environment-management.md) and [development profiles](development-profiles.md).
+
+## Phase 8 hybrid environments
+
+- `internal/endpoint` is pure. It parses references, formats addresses by protocol and classifies destination networks.
+- `internal/service` stores remote environments and endpoints. Its overlay turns a saved configuration, the applied profile and the selected environment into effective services. This is the only place where a mode changes an address. The resolver, planner, health manager and Connections view all read the result.
+- `internal/environment` accepts service references through a lookup, next to secrets. It still performs no input or output.
+- `internal/health` checks remote endpoints with the existing scheduler and probes. A dialer verifies each resolved address against the approval before connecting.
+- `internal/orchestrator` treats a remote service as a checked target without outgoing startup links. A local process whose service becomes remote is retired after its consumers have restarted.
+
+Migration 007 adds `remote_environments`, `remote_endpoints`, a remote environment per profile and stable keys for services and endpoints. Existing services receive keys derived from their names. Availability is never stored.
+
+Routes are listed in [remote environments](remote-environments.md#api) and [endpoint resolution](service-endpoint-resolution.md#api).
+
+## Phase 9 monitoring
+
+Four read-only packages were added. They start no service, signal no process and hold no second Docker connection or process registry.
+
+- `internal/procfs` parses the `/proc` files that resource and port monitoring share.
+- `internal/monitoring` owns settings, history, thresholds and all sampling loops. Each loop runs its work to completion before it waits, so slow samples never overlap. A shared catalog caches effective services and is refreshed by events.
+- `internal/ports` joins sockets, owners, containers and endpoints in one pure assessment. The orchestrator asks it for conflicts while it builds a preview, outside its own lock.
+- `internal/git` runs a fixed set of Git commands with a controlled environment.
+
+The process manager exposes the leader PID, its start time and execution identity as an immutable copy. The Docker manager samples statistics on its existing client. Closing the monitor cancels all loops and waits for them before the event hub closes.
+
+Migration 008 adds `monitoring_settings`. Measurements, ports, repository states and diffs are never stored.
+
+See [resources](resource-monitoring.md), [ports](port-monitoring.md) and [Git](git-monitoring.md). The resource guide lists the contracts for the Phase 10 graph.

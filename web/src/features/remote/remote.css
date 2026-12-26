@@ -1,0 +1,115 @@
+.remote-page {
+  display: grid;
+  gap: 12px;
+}
+.remote-page .service-toolbar {
+  margin-bottom: 0;
+}
+.remote-page .service-toolbar .outline-btn {
+  width: auto;
+}
+.remote-page .service-toolbar .primary {
+  height: 34px;
+}
+.matrix th .sp-row {
+  gap: 6px;
+}
+.matrix th .dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+.matrix td {
+  height: 48px;
+}
+.matrix tbody tr {
+  cursor: default;
+}
+.matrix .cell {
+  display: grid;
+  gap: 1px;
+  width: 100%;
+  min-width: 120px;
+  max-width: 260px;
+  padding: 4px 6px;
+  margin-left: -6px;
+  border-radius: 6px;
+  text-align: left;
+  font-size: 12px;
+}
+.matrix .cell:hover {
+  background: var(--raised);
+}
+.matrix .cell code {
+  color: var(--secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.service-panel .matrix th button {
+  width: auto;
+}
+.sp-check.approval {
+  align-items: flex-start;
+  white-space: normal;
+  flex: initial;
+}
+.approval input {
+  flex: none;
+  margin-top: 2px;
+}
+.diagnostics {
+  display: grid;
+  gap: 8px;
+}
+.mapping {
+  display: grid;
+  gap: 4px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+}
+.mapping > code {
+  overflow-wrap: anywhere;
+}
+.environment-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border: 1px solid var(--accent);
+  border-radius: 9px;
+  background: var(--selection);
+}
+.service-table select.mode-select {
+  max-width: 128px;
+  padding: 3px 4px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+.service-table select.mode-select:hover,
+.service-table select.mode-select:focus {
+  border-color: var(--line);
+  background: var(--bg);
+}
+.mode-cards:has(> :nth-child(4)) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.runtime.available {
+  color: var(--success);
+}
+.runtime.failing {
+  color: var(--error);
+}
+.runtime.attention {
+  color: #cc9025;
+}
+@media (max-width: 760px) {
+  .mode-cards:has(> :nth-child(4)) {
+    grid-template-columns: 1fr;
+  }
+}

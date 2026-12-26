@@ -1,0 +1,118 @@
+.profile-bar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 4px 3px 6px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+  font-size: 13px;
+}
+.profile-bar select {
+  max-width: 190px;
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 540;
+}
+.profile-bar .applied {
+  max-width: 170px;
+  margin-inline: 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
+.applied.applied,
+.tag.applied {
+  color: var(--success);
+}
+.applied.partial,
+.tag.partial,
+.profile-list .problem {
+  color: var(--error);
+}
+.profile-list {
+  display: grid;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface);
+}
+.profile-list article {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+}
+.profile-list article + article {
+  border-top: 1px solid var(--border);
+}
+.sp-modal.profile-editor {
+  width: min(1060px, 95vw);
+}
+.sp-modal select.narrow {
+  width: 130px;
+}
+.profile-editor .colors {
+  margin: 0;
+}
+.profile-editor .colors button {
+  width: 32px;
+}
+.profile-editor .service-toolbar {
+  margin: 0;
+}
+.profile-editor .service-toolbar .text-button {
+  width: auto;
+}
+.sp-modal.profile-editor .service-toolbar > select {
+  width: auto;
+}
+.profile-editor .service-toolbar .search input {
+  border: 0;
+  outline: 0;
+  padding: 0;
+  background: none;
+}
+.sp-modal .profile-services select {
+  width: auto;
+  padding: 4px 6px;
+  font-size: 12px;
+}
+.sp-modal .profile-services {
+  max-height: 44vh;
+  flex-shrink: 1;
+  min-height: 190px;
+}
+.profile-services td {
+  height: 44px;
+}
+.profile-services tbody tr {
+  cursor: default;
+}
+.override-details {
+  display: grid;
+  grid-template-columns: 3fr 2fr;
+  gap: 24px;
+  padding: 10px 0 14px;
+  white-space: normal;
+}
+.endpoint-override input[type="number"] {
+  width: 90px;
+}
+.transition-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 10px;
+}
+.transition-groups section {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--bg);
+}
+.group-conflicts > strong {
+  color: var(--error);
+}

@@ -2,6 +2,7 @@ package filesystem
 
 import (
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -47,6 +48,9 @@ func New(home string, extra ...string) (Roots, error) {
 	}
 	return roots, nil
 }
+
+// Home is the first permitted root.
+func (roots Roots) Home() string { return roots.paths[0] }
 
 func sensitive(p string) bool {
 	for _, d := range []string{"/proc", "/sys", "/dev", "/etc", "/boot", "/run"} {
@@ -180,4 +184,48 @@ func Exists(root *os.Root, name string) bool {
 	}
 	info, err := root.Lstat(name)
 	return err == nil && info.Mode().IsRegular()
+}
+
+var (
+	ErrFileMissing = errors.New("File not found")
+	ErrFileDenied  = errors.New("File is outside the project directory, not a regular file or not readable")
+	ErrFileSize    = errors.New("File is too large")
+)
+
+// ReadFile returns a bounded regular file below directory. A link may stay
+// inside the directory but never leaves it or reaches a sensitive path.
+func (roots Roots) ReadFile(directory, name string, limit int64) ([]byte, error) {
+	if !ValidReference(name) {
+		return nil, ErrFileDenied
+	}
+	root, _, err := roots.Open(directory)
+	if err != nil {
+		return nil, ErrFileDenied
+	}
+	defer root.Close()
+	// O_NONBLOCK keeps a named pipe from blocking the open.
+	f, err := root.OpenFile(name, os.O_RDONLY|unix.O_NONBLOCK, 0)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, ErrFileMissing
+	}
+	if err != nil {
+		return nil, ErrFileDenied
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return nil, ErrFileDenied
+	}
+	actual, err := os.Readlink("/proc/self/fd/" + strconv.Itoa(int(f.Fd())))
+	if err != nil || !roots.permitted(actual) {
+		return nil, ErrFileDenied
+	}
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil {
+		return nil, ErrFileDenied
+	}
+	if int64(len(data)) > limit {
+		return nil, ErrFileSize
+	}
+	return data, nil
 }

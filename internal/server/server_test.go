@@ -12,9 +12,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"stackpilot/internal/database"
+	"stackpilot/internal/docker"
 	"stackpilot/internal/filesystem"
+	"stackpilot/internal/process"
 	"stackpilot/internal/service"
 	"stackpilot/internal/workspace"
 )
@@ -22,6 +25,17 @@ import (
 const endpoint = "/api/v1/workspaces"
 
 func testAPI(t *testing.T, path string) (http.Handler, func()) {
+	t.Helper()
+	srv, done := testServer(t, path)
+	return srv.Handler, done
+}
+
+func testServer(t *testing.T, path string) (*Server, func()) {
+	t.Helper()
+	return dockerServer(t, path, filepath.Join(t.TempDir(), "absent.sock"))
+}
+
+func dockerServer(t *testing.T, path, socket string) (*Server, func()) {
 	t.Helper()
 	db, err := database.Open(t.Context(), path)
 	if err != nil {
@@ -31,13 +45,35 @@ func testAPI(t *testing.T, path string) (http.Handler, func()) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ws := workspace.NewService(workspace.NewRepository(db))
-	return New(9473, slog.New(slog.NewTextHandler(io.Discard, nil)), ws, service.New(db, roots), roots).Handler, func() { db.Close() }
+	if err = process.EnableSubreaper(); err != nil {
+		t.Fatal(err)
+	}
+	runtime := process.New(roots, 300*time.Millisecond, 2)
+	ws := workspace.NewService(workspace.NewRepository(db), runtime)
+	services := service.New(db, roots, runtime)
+	containers := docker.New(runtime.Logs, []string{socket})
+	services.AttachDocker(containers)
+	srv := New(9473, slog.New(slog.NewTextHandler(io.Discard, nil)), ws, services, roots, "test")
+	return srv, func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		if err := runtime.Shutdown(ctx); err != nil {
+			t.Error(err)
+		}
+		if err := srv.CloseEvents(ctx); err != nil {
+			t.Error(err)
+		}
+		if err := containers.Close(ctx); err != nil {
+			t.Error(err)
+		}
+		db.Close()
+	}
 }
 
 func call(t *testing.T, h http.Handler, method, url, body string, want int) []byte {
 	t.Helper()
 	r := httptest.NewRequest(method, "http://127.0.0.1:9473"+url, strings.NewReader(body))
+	r.Header.Set("Authorization", "Bearer test")
 	r.Header.Set("Origin", "http://127.0.0.1:5173")
 	r.Header.Set("Content-Type", "application/json; charset=utf-8")
 	w := httptest.NewRecorder()
