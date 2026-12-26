@@ -148,6 +148,24 @@ test("configure four local projects and persist across restart", async ({
   await expect(addresses).toContainText("gRPC127.0.0.1:50051");
   await expect(addresses).toContainText("Browserhttp://localhost:8080/docs");
   await inspect(page, "dashboard");
+  // Exercise the menu without opening a desktop application on the test host.
+  await page.route("**/services/*/terminal", (route) =>
+    route.fulfill({
+      status: 503,
+      json: { error: { message: "Terminal unavailable in this session" } },
+    }),
+  );
+  await button("Service actions for main-api").click();
+  const terminal = page.getByRole("menuitem", { name: "Open Terminal" });
+  await expect(terminal).toHaveAttribute("title", api);
+  const opening = page.waitForRequest((r) => r.url().endsWith("/terminal"));
+  await terminal.click();
+  const request = await opening;
+  expect(request.method()).toBe("POST");
+  expect(request.postData()).toBeNull();
+  await expect(
+    page.getByText("Terminal unavailable in this session"),
+  ).toBeVisible();
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   await button("Service URLs").click();
   const http = "MAIN_API_URL=http://127.0.0.1:8080";
@@ -314,6 +332,9 @@ test("manual External service, validation, filtering and enablement", async ({
   ).toBeVisible();
   await button("Done").click();
   await button("Service actions for IDE worker").click();
+  await expect(
+    page.getByRole("menuitem", { name: "Open Terminal" }),
+  ).toHaveCount(0);
   await page.getByRole("menuitem", { name: "Disable" }).click();
   await expect(page.locator("tbody")).toContainText("Disabled");
   await button("Service actions for IDE worker").click();

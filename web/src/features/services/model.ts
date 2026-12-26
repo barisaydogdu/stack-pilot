@@ -268,6 +268,7 @@ export const services = {
   edit: (id: string, data: Partial<Config>) =>
     request<Service>(item(id), "PATCH", data),
   remove: (id: string) => request<void>(item(id), "DELETE"),
+  openTerminal: (id: string) => request<void>(item(id) + "/terminal", "POST"),
   duplicate: (id: string) => request<Service>(item(id) + "/duplicate", "POST"),
   browse: (path: string, hidden: boolean, signal: AbortSignal) =>
     request<Listing>(

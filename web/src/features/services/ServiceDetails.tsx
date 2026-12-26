@@ -11,6 +11,7 @@ import * as Menu from "@radix-ui/react-dropdown-menu";
 import {
   Ellipsis,
   SquareTerminal,
+  Terminal,
   PanelRightOpen,
   Pencil,
   Copy,
@@ -69,6 +70,7 @@ export type Action =
   | "test"
   | "dependencies"
   | "health"
+  | "terminal"
   | "logs"
   | "view"
   | "edit"
@@ -244,6 +246,14 @@ export function Actions({ item, run }: { item: Service; run: Run }) {
             <PanelRightOpen />
             View Details
           </Menu.Item>
+          {item.working_directory && !item.directory_missing && (
+            <Menu.Item
+              title={item.working_directory}
+              onSelect={() => run("terminal", item)}
+            >
+              <Terminal /> Open Terminal
+            </Menu.Item>
+          )}
           {remote ? (
             <>
               <Menu.Item
