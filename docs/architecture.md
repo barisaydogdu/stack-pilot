@@ -197,3 +197,15 @@ The process manager exposes the leader PID, its start time and execution identit
 Migration 008 adds `monitoring_settings`. Measurements, ports, repository states and diffs are never stored.
 
 See [resources](resource-monitoring.md), [ports](port-monitoring.md) and [Git](git-monitoring.md). The resource guide lists the contracts for the Phase 10 graph.
+
+## Code map
+
+- `internal/process` owns Linux process groups. `internal/logstream` frames, sanitizes and retains output. `internal/events` orders publications and manages subscriber queues.
+- `internal/environment`, `internal/secrets`, `internal/profile` and `internal/portable` resolve launch environments, keep secret values, store profiles and convert YAML.
+- `internal/endpoint` formats service addresses and classifies network destinations. `internal/service` stores remote environments and resolves effective endpoints.
+- `internal/docker` owns the optional Docker connection, container state, events and log readers.
+- `internal/procfs`, `internal/monitoring`, `internal/ports` and `internal/git` read local resources, sockets and repositories.
+- `cmd/stackpilot` handles signals and starts `internal/app`.
+- `internal/config`, `internal/database` and `migrations` manage local storage.
+- `internal/server`, `internal/httpapi`, `internal/workspace` and `internal/service` implement the API. The filesystem, discovery and command packages handle local configuration input.
+- `web/src` contains the React shell, pages, components, styles and workspace and service features. `web/e2e` exercises the actual backend.

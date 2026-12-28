@@ -8,7 +8,7 @@ The authenticated `POST /api/v1/services/{id}/terminal` request takes no body. T
 
 ## Start a project
 
-Run `make dev` in a terminal where the tools you need are already on PATH. Open [StackPilot](http://127.0.0.1:5173/workspaces) and use the local token from the [setup instructions](../README.md). Choose a workspace, click **Add Service**, choose **Local Project** and select the directory containing the project files. Enter the startup command, verify the preview and save. Select **Start** and review the directory and command before choosing **Trust and Start**.
+Run `make dev` in a terminal where the tools you need are already on PATH. Open [StackPilot](http://127.0.0.1:5173/workspaces) and use the local token from the [installation guide](installation.md#6-open-it-in-your-browser). Choose a workspace, click **Add Service**, choose **Local Project** and select the directory containing the project files. Enter the startup command, verify the preview and save. Select **Start** and review the directory and command before choosing **Trust and Start**.
 
 | Command | Directory | Executable | Ordered arguments |
 | --- | --- | --- | --- |
