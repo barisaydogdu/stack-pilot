@@ -79,4 +79,4 @@ To contribute, branch from `development`, run `make test` and `make lint`, and o
 
 ## License
 
-No license has been chosen yet. Until a license file is added, the source is available to read, but no permission to reuse or redistribute it is granted.
+StackPilot is released under the [MIT License](LICENSE).
