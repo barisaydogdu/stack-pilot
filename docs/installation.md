@@ -9,7 +9,6 @@ There is no installer package yet. StackPilot runs from its source folder.
 - Ubuntu or Fedora on a 64-bit Intel, AMD or ARM processor. Windows and macOS are not supported.
 - A normal user account. Do not run StackPilot with `sudo` or as root. Only step 1 needs `sudo`.
 - An internet connection during installation. StackPilot works offline afterwards.
-- Access to the [repository](https://github.com/barisaydogdu/stack-pilot). While it is private, ask its owner to add your GitHub account.
 
 Docker is optional.
 
@@ -75,13 +74,9 @@ node --version
 
 ```sh
 cd ~
-git clone -b development https://github.com/barisaydogdu/stack-pilot.git
+git clone https://github.com/barisaydogdu/stack-pilot.git
 cd stack-pilot
 ```
-
-Keep `-b development`. The default branch can be several versions behind.
-
-If GitHub asks for a password, it expects a personal access token. Signing in with the [GitHub CLI](https://cli.github.com/) is easier.
 
 ## 5. Install and start
 
@@ -90,7 +85,7 @@ make setup
 make dev
 ```
 
-`make setup` downloads the dependencies and is needed once. npm may print a warning about an esbuild install script. You can ignore it. `make dev` builds and starts StackPilot. It is ready when you see both of these lines:
+`make setup` downloads the dependencies and is needed once. npm may print a warning about an esbuild install script. You can ignore it. `make dev` builds and starts StackPilot. The first build can take a minute. It is ready when you see both of these lines:
 
 ```text
 "msg":"StackPilot listening","address":"127.0.0.1:9473"
@@ -112,7 +107,7 @@ Leave this terminal open. StackPilot stops when you close it.
 
 Treat the token like a password. It allows running commands as your user.
 
-You are done. Create a workspace, then follow [Register a project](../README.md#register-a-project).
+You are done. Create a workspace, then follow [Register a project](user-guide.md#register-a-project).
 
 ## Everyday use
 
@@ -133,9 +128,8 @@ Your data is stored outside the source folder, so an update keeps it. Back up `~
 | `vite.js` or a module cannot be found | Run `make setup` |
 | `Port 5173 is already in use` | Another development server or StackPilot is running. Stop it. This port is fixed |
 | `address already in use` for 9473 | Choose another port: `STACKPILOT_PORT=9480 make dev` |
-| `Repository not found` while cloning | Your GitHub account has no access, or you are not signed in |
 | The token is rejected | Copy the whole line again, without spaces |
-| A project folder cannot be selected | Folders outside your home directory need [permission at startup](../README.md#register-a-project) |
+| A project folder cannot be selected | Folders outside your home directory need [permission at startup](user-guide.md#register-a-project) |
 | A service cannot find `npm`, `go` or another tool | Start StackPilot from a terminal where that command works |
 | No system keyring is available | Use session-only secrets. See [secrets](environment-management.md#secrets) |
 

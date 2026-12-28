@@ -1,6 +1,6 @@
 # Testing
 
-From the project root, run the following after installing the [prerequisites](../README.md).
+From the project root, run the following after installing the [prerequisites](installation.md).
 
 ```sh
 make setup
@@ -10,6 +10,8 @@ make lint
 make build
 make e2e
 ```
+
+Use Node.js 24. On Node.js 26 its built-in `localStorage` breaks the frontend unit tests. If you must use it, run `NODE_OPTIONS=--no-experimental-webstorage make test`.
 
 - Go tests exercise XDG defaults, overrides and permissions, SQLite initialization, idempotent migration and rollback, real API requests through Chi, validation, conflict handling, query ordering, explicit opens, duplicate naming, deletion safety, cancellation, restart persistence, concurrent edits and panic recovery. All databases and source fixtures use temporary directories. The Linux race detector requires cgo and a C compiler. Normal builds use pure Go SQLite.
 - Vitest and React Testing Library mount the application in a memory router with an isolated query cache and stubbed API methods. Coverage includes list and empty states, form submission and validation, partial edits, confirmation, view selection, search, connection failures and preferences. Run `npm --prefix web test` separately for UI changes.
