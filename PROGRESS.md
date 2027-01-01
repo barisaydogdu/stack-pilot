@@ -55,11 +55,11 @@ Starting commit 518270d on origin/development, Linux amd64, Go 1.27.5, Node.js 2
 | go test -race -count=1 ./... | All packages passed with no race reported, using the installed gcc. |
 | Vitest, ESLint, TypeScript | 83 tests passed. Lint and strict types are clean. |
 | make build | Passed. Vite still warns that a chunk exceeds 500 kB. The graph is a separate chunk of 301 kB. |
-| Chrome | All 17 scenarios passed in one run. |
+| Chrome | All 18 scenarios passed in one run. |
 
-Browser review found defects that were fixed in this phase: squeezed toolbar buttons, a details panel that left the window and a graph that touched the edges of its canvas.
+Browser review found defects that were fixed in this phase: squeezed toolbar buttons, a details panel that left the window and a graph that touched the edges of its canvas. A review before the merge found two more: a restarted container kept its old port in the graph, and saving an arrow with two endpoints stored only one. A temporary scenario with 24 services and 40 links showed no overlapping boxes.
 
-Not verified: a real Docker Engine, a secret in a real keyring, workspaces with more than six services in the browser and how GitHub renders the Mermaid export.
+Not verified: a real Docker Engine, a secret in a real keyring and how GitHub renders the Mermaid export.
 
 ## Phase 9 acceptance
 

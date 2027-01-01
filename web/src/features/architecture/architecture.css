@@ -152,6 +152,9 @@ path.arch-line.inferred {
   gap: 8px;
   padding: 3px 0;
 }
+.arch-panel li button {
+  text-align: left;
+}
 .arch-panel li small {
   color: var(--muted);
 }

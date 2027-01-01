@@ -11,6 +11,8 @@ const configuration = [
   "dependency.changed",
   "health.configuration.changed",
   "service.configuration.changed",
+  // A restarted container can publish another port.
+  "service.status.changed",
   "environment.updated",
   "remote.environment.updated",
   "remote.endpoint.updated",
@@ -28,7 +30,7 @@ export function useArchitecture(id: string, profile: string) {
         if (e.workspace_id && e.workspace_id !== id) return;
         if (configuration.includes(e.type))
           void client.invalidateQueries({ queryKey: ["flow", id] });
-        else if (["health.changed", "service.status.changed"].includes(e.type))
+        else if (e.type === "health.changed")
           void client.invalidateQueries({ queryKey: ["flow", id, "health"] });
       }),
     [id, client],
@@ -102,19 +104,24 @@ export function useStatus(id: string, enabled: boolean) {
 }
 
 // An informational link documents communication. It never changes a startup.
-export const saveLink = (r: Relation, target: Node) =>
-  request("services/" + r.source + "/dependencies", "POST", {
-    target_service_id: r.target,
-    // Remote endpoints belong to an environment, not to the saved service.
-    target_endpoint_id:
-      (target.execution_mode !== "remote" &&
-        target.endpoints.find(
-          (e) => e.key === r.connections[0].target_endpoint_key,
-        )?.id) ||
-      "",
-    relationship_type: "informational",
-    startup_condition: "running",
-    auto_start: false,
-    startup_timeout_ms: 30000,
-    enabled: true,
-  });
+export async function saveLink(r: Relation, target: Node) {
+  // Remote endpoints belong to an environment, not to the saved service.
+  const endpoints = new Set(
+    r.connections.map(
+      (c) =>
+        (target.execution_mode !== "remote" &&
+          target.endpoints.find((e) => e.key === c.target_endpoint_key)?.id) ||
+        "",
+    ),
+  );
+  for (const target_endpoint_id of endpoints)
+    await request("services/" + r.source + "/dependencies", "POST", {
+      target_service_id: r.target,
+      target_endpoint_id,
+      relationship_type: "informational",
+      startup_condition: "running",
+      auto_start: false,
+      startup_timeout_ms: 30000,
+      enabled: true,
+    });
+}

@@ -1,19 +1,15 @@
-import { test, expect } from "./fixture";
+import { test, expect, engine, type Page } from "./fixture";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Service } from "../src/features/services/model";
 
-test("architecture graph, details, saved links and exports", async ({
-  page,
-  backend,
-}) => {
-  const root = backend.root;
+function client(page: Page, root: string) {
   const headers = {
     Authorization:
       "Bearer " +
       readFileSync(join(root, "config/stackpilot/api-token"), "utf8").trim(),
   };
-  async function api(path: string, data?: object, method = "POST") {
+  return async (path: string, data?: object, method = "POST") => {
     const r = await page.request.fetch("/api/v1/" + path, {
       method,
       headers,
@@ -21,7 +17,15 @@ test("architecture graph, details, saved links and exports", async ({
     });
     expect(r.ok(), await r.text()).toBeTruthy();
     return r.status() === 204 ? null : r.json();
-  }
+  };
+}
+
+test("architecture graph, details, saved links and exports", async ({
+  page,
+  backend,
+}) => {
+  const root = backend.root;
+  const api = client(page, root);
   const shots = process.env.STACKPILOT_SCREENSHOTS;
   async function shot(name: string) {
     if (!shots) return;
@@ -172,4 +176,109 @@ test("architecture graph, details, saved links and exports", async ({
       () => document.documentElement.scrollWidth <= window.innerWidth,
     ),
   ).toBeTruthy();
+});
+
+test("two endpoints on one arrow and a container port that changes", async ({
+  page,
+  backend,
+}) => {
+  const docker = engine(backend.root);
+  try {
+    const id = await docker.add(1, {
+      Name: "shop-postgres",
+      Image: "postgres:17",
+      State: "running",
+      Bindings: [{ Container: "5432/tcp", IP: "127.0.0.1" }],
+      Serve: true,
+    });
+    const api = client(page, backend.root);
+    const ws = await api("workspaces", { name: "Ports" });
+    const base = "workspaces/" + ws.id;
+    await api("docker/reconnect");
+    const db: Service = await api(base + "/docker-services", {
+      container_id: id,
+      management_mode: "managed",
+    });
+    const local = {
+      execution_mode: "local",
+      working_directory: backend.root,
+      executable: "sleep",
+      arguments: ["60"],
+    };
+    const queue: Service = await api(base + "/services", {
+      ...local,
+      name: "Queue",
+      category: "message_broker",
+      endpoints: [
+        { name: "AMQP", protocol: "amqp", host: "localhost", port: 25672 },
+        { name: "Admin", protocol: "http", host: "localhost", port: 25673 },
+      ],
+    });
+    const worker: Service = await api(base + "/services", {
+      ...local,
+      name: "Worker",
+      category: "worker",
+    });
+    const plain = (key: string, value: string) => ({
+      key,
+      value,
+      type: value.includes("${") ? "interpolated" : "plain",
+      description: "",
+      required: false,
+      enabled: true,
+    });
+    const { revision } = await api(
+      "services/" + worker.id + "/environment",
+      undefined,
+      "GET",
+    );
+    await api(
+      "services/" + worker.id + "/environment",
+      {
+        revision,
+        variables: [
+          plain("AMQP", "amqp://localhost:25672"),
+          plain("ADMIN", "http://localhost:25673"),
+          plain("DB", "${services." + db.key + ".address}"),
+        ],
+      },
+      "PUT",
+    );
+    await page.goto(base + "/architecture");
+    const box = page.locator(".react-flow__node").filter({ hasText: db.name });
+    await expect(box).toContainText(":" + db.endpoints[0].port);
+
+    await page
+      .locator('.react-flow__edge[aria-label="Worker uses Queue"]')
+      .focus();
+    await page.keyboard.press("Enter");
+    await page
+      .getByRole("button", { name: "Save as informational link" })
+      .click();
+    await expect(page.locator(".react-flow__edge.informational")).toHaveCount(
+      1,
+    );
+    await expect(
+      page.getByRole("button", { name: "Save as informational link" }),
+    ).toHaveCount(0);
+    const saved = await api(
+      "services/" + worker.id + "/dependencies",
+      undefined,
+      "GET",
+    );
+    expect(
+      saved.map((d: { target_endpoint_id: string }) => d.target_endpoint_id),
+    ).toHaveLength(queue.endpoints.length);
+
+    await api("services/" + db.id + "/restart");
+    const [now] = await api(base + "/runtime", undefined, "GET").then(
+      (list: { container?: { ports: { host_port: number }[] } }[]) =>
+        list.filter((r) => r.container),
+    );
+    const port = now.container!.ports[0].host_port;
+    expect(port).not.toBe(db.endpoints[0].port);
+    await expect(box).toContainText(":" + port);
+  } finally {
+    await docker.close();
+  }
 });

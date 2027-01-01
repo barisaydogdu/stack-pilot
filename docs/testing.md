@@ -167,4 +167,4 @@ npm --prefix web run e2e -- architecture.spec.ts
 
 - Go tests cover address formats, service references, host and port pairs, environment files, shared variables, ambiguous addresses, profiles and live container ports from the fake engine. One test confirms that the response holds no variable value.
 - Vitest covers merged arrows, tier order with links that point backwards, cycles, both exports with special characters and saving a found connection.
-- Playwright builds a shop with six services. It selects a service and an arrow with the keyboard, saves a link, drags a service, downloads both exports and checks a narrow window. Set `STACKPILOT_SCREENSHOTS` to save dark and light images.
+- Playwright builds a shop with six services. It selects a service and an arrow with the keyboard, saves a link, drags a service, downloads both exports and checks a narrow window. A second scenario saves an arrow with two endpoints and restarts a fake container that receives a new port. Set `STACKPILOT_SCREENSHOTS` to save dark and light images.
