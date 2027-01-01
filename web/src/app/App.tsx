@@ -29,6 +29,9 @@ const ProfilesPage = lazy(() => import("../features/profiles/ProfilesPage"));
 const MonitoringPage = lazy(
   () => import("../features/monitoring/MonitoringPage"),
 );
+const ArchitecturePage = lazy(
+  () => import("../features/architecture/ArchitecturePage"),
+);
 const PortsPage = lazy(() => import("../features/ports/PortsPage"));
 const GitPage = lazy(() => import("../features/git/GitPage"));
 const RemotePage = lazy(() => import("../features/remote/RemotePage"));
@@ -74,6 +77,10 @@ export function App() {
                 <Route
                   path="/workspaces/:id/logs"
                   element={<LogsPage key={id} workspace={id} />}
+                />
+                <Route
+                  path="/workspaces/:id/architecture"
+                  element={<ArchitecturePage key={id} id={id} />}
                 />
                 <Route
                   path="/workspaces/:id/environment"

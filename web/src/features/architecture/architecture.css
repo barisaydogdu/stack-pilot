@@ -1,0 +1,175 @@
+.arch {
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - 125px);
+  min-height: 460px;
+  font-size: 13px;
+}
+.arch .service-toolbar {
+  margin-bottom: 0;
+}
+.arch .service-toolbar .outline-btn {
+  width: auto;
+}
+.arch-canvas .react-flow__attribution a {
+  font-size: 10px;
+}
+.arch-body {
+  display: flex;
+  flex: 1;
+  gap: 12px;
+  min-height: 0;
+  margin-top: 12px;
+}
+.arch-canvas {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  overflow: hidden;
+}
+.arch-canvas .react-flow {
+  --xy-background-color: var(--bg);
+  --xy-background-pattern-color: var(--line);
+  --xy-controls-button-background-color: var(--surface);
+  --xy-controls-button-background-color-hover: var(--hover);
+  --xy-controls-button-color: var(--text);
+  --xy-controls-button-color-hover: var(--text);
+  --xy-controls-button-border-color: var(--border);
+  --xy-attribution-background-color: transparent;
+  --xy-edge-label-background-color: var(--bg);
+  --xy-edge-label-color: var(--secondary);
+}
+.arch-node {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  width: 224px;
+  height: 88px;
+  padding: 6px 12px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-left-width: 4px;
+  border-radius: 9px;
+}
+.arch-node strong {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.arch-node strong svg {
+  flex: none;
+}
+.arch-node small {
+  color: var(--muted);
+  font-size: 11px;
+}
+.arch-node.off {
+  border-style: dashed;
+  opacity: 0.55;
+}
+.arch-node.faded {
+  opacity: 0.25;
+}
+.react-flow__node.selected .arch-node,
+.react-flow__node:focus-visible .arch-node {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.arch-node .react-flow__handle {
+  opacity: 0;
+}
+.arch-node .arch-status.good {
+  color: var(--success);
+}
+.arch-node .arch-status.bad {
+  color: var(--error);
+}
+.arch-node .arch-status.busy {
+  color: #d39833;
+}
+.arch-line .react-flow__edge-path,
+path.arch-line {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.5;
+}
+.arch-line.optional .react-flow__edge-path,
+path.arch-line.optional {
+  stroke-dasharray: 9 5;
+}
+.arch-line.informational .react-flow__edge-path,
+path.arch-line.informational {
+  stroke-dasharray: 3 4;
+}
+.arch-line.disabled .react-flow__edge-path,
+path.arch-line.disabled {
+  stroke-dasharray: 2 7;
+}
+.arch-line.inferred .react-flow__edge-path,
+path.arch-line.inferred {
+  stroke: var(--active);
+  stroke-dasharray: 6 4;
+}
+.react-flow__edge.arch-line.selected .react-flow__edge-path,
+.react-flow__edge.arch-line:focus-visible .react-flow__edge-path {
+  stroke: var(--accent);
+  stroke-width: 2.5;
+}
+.arch-line.faded {
+  opacity: 0.15;
+}
+.arch-panel {
+  flex: none;
+  width: 290px;
+  overflow: auto;
+  padding: 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+.arch-panel h2 {
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.arch-panel h3 {
+  margin: 14px 0 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.arch-panel p {
+  margin: 6px 0;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.arch-panel li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+}
+.arch-panel li small {
+  color: var(--muted);
+}
+.arch-legend li {
+  justify-content: flex-start;
+}
+@media (max-width: 900px) {
+  .arch {
+    height: auto;
+  }
+  .arch-body {
+    flex-direction: column;
+  }
+  .arch-canvas {
+    flex: none;
+    height: 60vh;
+  }
+  .arch-panel {
+    width: auto;
+  }
+}

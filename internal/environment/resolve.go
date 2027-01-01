@@ -82,7 +82,20 @@ type Resolution struct {
 	values map[string]string
 	prints map[string][32]byte
 	redact []string
+	used   []Used
 }
+
+// Used is the winning definition of a configured key. Both texts may hold
+// credentials, so they never leave the backend.
+type Used struct {
+	Key    string
+	Source string
+	Refs   []endpoint.Reference
+	Text   string // empty when the value is unresolved
+}
+
+// Used lists the configured keys without inherited system values.
+func (r *Resolution) Used() []Used { return r.used }
 
 // Source reports one referenced file.
 type Source struct {
@@ -362,6 +375,16 @@ func Resolve(layers []Layer, vault Vault) *Resolution {
 			if strings.ContainsRune(out.text, 0) || !utf8.ValidString(out.text) && c.source != System {
 				out.problem = &Problem{Code: "invalid_value", Message: "The value contains unsupported characters", Blocking: true}
 			}
+		}
+		if c.source != System {
+			u := Used{Key: key, Source: c.source}
+			if c.Type == Interpolated && c.Text != nil {
+				u.Refs = ServiceReferences(*c.Text)
+			}
+			if out.problem == nil {
+				u.Text = out.text
+			}
+			result.used = append(result.used, u)
 		}
 		if out.problem == nil {
 			result.values[key] = out.text

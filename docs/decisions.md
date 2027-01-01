@@ -103,3 +103,14 @@
 - Accept identities instead of paths and revisions in Git requests. A list of issued values needs no option or path parsing.
 - Use Recharts for history charts. It supports React 19 and stays in the monitoring chunk that loads on demand.
 - Let the dashboard table scroll sideways in narrow windows. The new CPU, Memory, Branch and Git Changes columns stand before the static ones, and row actions stay pinned. Column visibility is now kept in the browser.
+
+## Phase 10
+
+- Keep connections found in settings apart from dependencies. A guess must not change what starts or waits.
+- Derive them from the winning values of the existing resolver. A second parser would disagree with what a service receives.
+- Skip an address that several services share. Choosing one would invent a connection.
+- Hide connections that only shared variables imply. Every local service receives those variables, so the graph would connect everything.
+- Save a found connection as informational. Making it a startup gate stays a separate decision.
+- Use React Flow for the canvas and dagre for the layout. Both are MIT licensed, work offline and load only with this page. Invisible anchors between tiers keep the categories in order.
+- Draw the SVG export from the graph data instead of copying the page. The file then needs no application styles or fonts.
+- Do not store positions. The layout follows the configuration, and a saved one would become outdated.
