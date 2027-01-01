@@ -61,7 +61,7 @@ func New(port int, logger *slog.Logger, workspaces *workspace.Service, services 
 		httpapi.Error(w, 405, "method_not_allowed", "Method not allowed", nil)
 	})
 	r.Get("/api/v1/health", func(w http.ResponseWriter, r *http.Request) {
-		httpapi.JSON(w, 200, map[string]string{"status": "ok", "version": "0.9.0", "os": runtime.GOOS})
+		httpapi.JSON(w, 200, map[string]string{"status": "ok", "version": "0.10.0", "os": runtime.GOOS})
 	})
 	sockets := &sockets{services: services, hub: services.Logs().Hub, heartbeat: 15 * time.Second, timeout: 5 * time.Second}
 	r.Get(socketPath, sockets.serve)

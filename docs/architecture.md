@@ -142,7 +142,7 @@ The composition root attaches an orchestrator to the authenticated Chi router an
 - [Probe matrix](health-checks.md) covers process gates, HTTP, TCP, gRPC, WebSocket, PostgreSQL, Redis, Valkey and RabbitMQ. A worker can use Running without a health check.
 - [Real-time events](realtime-events.md) covers cache invalidation and reconnect. The dashboard uses the existing log dock and service drawer.
 
-An interactive graph is planned for Phase 10.
+The [architecture graph](architecture-graph.md) shows these links. `internal/service/connections.go` derives further ones from effective environments. They reach only the graph, never the planner.
 
 ## Phase 6 containers
 

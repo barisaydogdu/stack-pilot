@@ -94,7 +94,10 @@ export function uptime(seconds?: number | null) {
 export const active = (r?: Runtime) =>
   !!r?.pid ||
   ["running", "paused", "restarting"].includes(r?.container?.state ?? "");
-export function label(s: Service, r?: Runtime) {
+export function label(
+  s: Pick<Service, "execution_mode" | "availability">,
+  r?: Runtime,
+) {
   if (s.execution_mode === "external") return "External";
   if (s.execution_mode === "remote")
     return s.availability === "missing"

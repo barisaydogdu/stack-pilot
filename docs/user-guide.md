@@ -59,6 +59,10 @@ Open **Remote Environments** to describe deployed copies of your services, such 
 
 Export a workspace as `stackpilot.yaml` to share it. Exports contain no secret values. Imports create a new workspace, run nothing and need the usual command review. See [workspace configuration](workspace-configuration.md).
 
+## See the architecture
+
+Open **Architecture** inside a workspace for a graph of its services. It shows saved dependencies and connections that variables imply. Select a service to see what it uses and what is affected if it stops. Export the graph as SVG or Mermaid. See [architecture graph](architecture-graph.md).
+
 ## Monitor services
 
 The workspace dashboard streams live runtime state and a resizable log dock. Open a service menu and choose **View Logs**. Use the selector for several services or split the view to compare two searches. Click a request ID to correlate matching entries. Open **Logs** inside a workspace or **Global Logs** in the sidebar for a larger viewer. Inspect a row for structured JSON and sanitized text. Export the current filters as text, JSON or JSON Lines.

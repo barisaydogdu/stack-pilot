@@ -1,6 +1,6 @@
 # Project progress
 
-Phase 9 is implemented as of 2026-12-22. StackPilot 0.9.0 runs locally on Linux. Docker behavior, including statistics, is verified with a fake engine only, because no Docker Engine was available. The system keyring integration was not exercised against a real keyring. Remote services are verified with local fixtures only. Phase 10, the interactive architecture graph, remains planned.
+Phase 10 is implemented as of 2027-01-02. StackPilot 0.10.0 runs locally on Linux. Docker behavior, including statistics, is verified with a fake engine only, because no Docker Engine was available. The system keyring integration was not exercised against a real keyring. Remote services are verified with local fixtures only. Phase 11, the workspace scanner with lifecycle commands and startup reports, remains planned.
 
 ## Delivered
 
@@ -24,6 +24,42 @@ Phase 9 is implemented as of 2026-12-22. StackPilot 0.9.0 runs locally on Linux.
 - Phase 8 adds [hybrid development](docs/hybrid-development.md) with [remote environments](docs/remote-environments.md) and [endpoint references](docs/service-endpoint-resolution.md). Migration 007 stores environments, endpoints and reference keys.
 
 - Phase 9 adds [resource](docs/resource-monitoring.md), [port](docs/port-monitoring.md) and [Git](docs/git-monitoring.md) monitoring. Migration 008 stores the settings. Measurements stay in memory.
+
+- Phase 10 adds the [architecture graph](docs/architecture-graph.md) with connections found in settings, profile previews and exports. No migration is required.
+
+## Phase 10 acceptance
+
+- [x] Previous application functionality is preserved.
+- [x] Services and saved links of a workspace are displayed as an interactive graph.
+- [x] Required, optional, informational and disabled links are distinguishable.
+- [x] Arrows name the selected endpoint.
+- [x] Connections from service references and matching addresses are suggested.
+- [x] Suggestions never influence startup and are saved only on request.
+- [x] Variable values never reach the browser through the graph.
+- [x] Ambiguous addresses are not assigned.
+- [x] Profiles can be previewed without a false live status.
+- [x] Live container ports are displayed, verified with the fake engine.
+- [x] The graph can be used with the keyboard.
+- [x] SVG and Mermaid exports work.
+- [x] Backend, race, frontend and browser tests pass.
+- [x] Production build succeeds.
+- [x] Phase 11 has not been implemented prematurely.
+
+## Phase 10 verification
+
+Starting commit 518270d on origin/development, Linux amd64, Go 1.27.5, Node.js 24.22.0 and installed Chrome.
+
+| Check | Result |
+| --- | --- |
+| go test ./... and go vet ./... | Passed. |
+| go test -race -count=1 ./... | All packages passed with no race reported, using the installed gcc. |
+| Vitest, ESLint, TypeScript | 83 tests passed. Lint and strict types are clean. |
+| make build | Passed. Vite still warns that a chunk exceeds 500 kB. The graph is a separate chunk of 301 kB. |
+| Chrome | All 18 scenarios passed in one run. |
+
+Browser review found defects that were fixed in this phase: squeezed toolbar buttons, a details panel that left the window and a graph that touched the edges of its canvas. A review before the merge found two more: a restarted container kept its old port in the graph, and saving an arrow with two endpoints stored only one. A temporary scenario with 24 services and 40 links showed no overlapping boxes.
+
+Not verified: a real Docker Engine, a secret in a real keyring and how GitHub renders the Mermaid export.
 
 ## Phase 9 acceptance
 
@@ -352,4 +388,4 @@ Project detection is bounded and heuristic. Discovery never executes Make or pac
 
 Linux foreground commands are supported. Escaped groups, hard backend crashes, kernel tasks stuck in I/O and arbitrary secrets in application output remain limitations. No guarantee is made for other distributions, browsers, detached daemons or unusual process supervisors. A running command has no readiness guarantee.
 
-The next milestone is Phase 10 in the [roadmap](ROADMAP.md), the interactive architecture graph. Compose lifecycle, image management and container creation are optional future enhancements.
+The next milestone is Phase 11 in the [roadmap](ROADMAP.md), the workspace scanner with lifecycle commands and startup reports. Compose lifecycle, image management and container creation are optional future enhancements.

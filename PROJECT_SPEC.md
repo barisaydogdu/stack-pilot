@@ -50,9 +50,12 @@ A fourth execution mode, Remote, uses a service that runs elsewhere. [Remote env
 
 Measure host, native process group and container [resources](docs/resource-monitoring.md) with bounded in-memory history and configurable warnings. Attribute child processes to the service that started them and never adopt External or Remote ones. Compare [local ports](docs/port-monitoring.md) with configured endpoints, warn before a start and suggest free ports for review. Show the state, history and diffs of [Git repositories](docs/git-monitoring.md) without changing them or contacting a remote. Monitoring never stops a service, edits source files or needs elevated permissions.
 
-## Planned product, phases 10–12
+## Implemented in Phase 10
 
-- Phase 10 visualizes the dependency model interactively in an architecture graph.
+Show the services of a workspace as an interactive [architecture graph](docs/architecture-graph.md). Distinguish required, optional, informational and disabled links. Suggest connections that service references and matching addresses in variables imply, without values and without influence on startup. Preview profiles and export SVG or Mermaid. Source code is not analyzed.
+
+## Planned product, phases 11–12
+
 - Phase 11 adds a workspace scanner, explicit lifecycle commands and startup reports.
 - Phase 12 provides a CLI with the same validation and lifecycle rules, a distributable executable with embedded assets, Linux packages, CI and release documentation. No demo data in normal user storage.
 

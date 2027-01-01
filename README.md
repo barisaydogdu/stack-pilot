@@ -18,7 +18,7 @@ It runs on your Linux computer, stores its data locally and needs no account or 
 
 ## Status
 
-StackPilot 0.9.0 is under active development and is not packaged yet. It runs from its source folder.
+StackPilot 0.10.0 is under active development and is not packaged yet. It runs from its source folder.
 
 - Ubuntu and Fedora are the target systems. Windows and macOS are not supported.
 - Docker support is tested with a simulated engine, not yet with a real one. The system keyring integration has not been tested with a real keyring.
@@ -53,7 +53,7 @@ StackPilot runs commands as your user, so treat the token like a password. The A
 | --- | --- |
 | Start here | [Installation](docs/installation.md), [user guide](docs/user-guide.md) |
 | Running services | [Processes](docs/process-management.md), [dependencies](docs/dependency-engine.md), [health checks](docs/health-checks.md), [starting a stack](docs/orchestration.md), [Docker](docs/docker-integration.md) |
-| Configuration | [Environments and secrets](docs/environment-management.md), [profiles](docs/development-profiles.md), [sharing a workspace](docs/workspace-configuration.md) |
+| Configuration | [Environments and secrets](docs/environment-management.md), [profiles](docs/development-profiles.md), [architecture graph](docs/architecture-graph.md), [sharing a workspace](docs/workspace-configuration.md) |
 | Remote services | [Hybrid development](docs/hybrid-development.md), [remote environments](docs/remote-environments.md), [endpoint references](docs/service-endpoint-resolution.md) |
 | Observing | [Logs](docs/log-management.md), [resources](docs/resource-monitoring.md), [ports](docs/port-monitoring.md), [Git](docs/git-monitoring.md) |
 | Internals | [Architecture](docs/architecture.md), [decisions](docs/decisions.md), [real-time events](docs/realtime-events.md), [WebSocket protocol](docs/websocket-protocol.md) |

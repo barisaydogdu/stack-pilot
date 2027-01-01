@@ -539,6 +539,10 @@ func (m *Engine) registerRemote(r chi.Router) {
 		list, err := m.connections(r.Context(), id(r), profileID(r))
 		reply(w, 200, list, err)
 	})
+	r.Get("/api/v1/workspaces/{id}/architecture", func(w http.ResponseWriter, r *http.Request) {
+		a, err := m.architecture(r.Context(), id(r), profileID(r))
+		reply(w, 200, a, err)
+	})
 	r.Get("/api/v1/services/{id}/connections", func(w http.ResponseWriter, r *http.Request) {
 		s, err := m.services.Get(r.Context(), id(r))
 		if err != nil {

@@ -156,3 +156,15 @@ npm --prefix web run e2e -- monitoring.spec.ts
 - Playwright starts real processes, resolves a controlled port conflict, reads diffs and checks three window sizes. Set `STACKPILOT_SCREENSHOTS` to save dark and light images.
 
 Tests never commit to this repository. Fixtures that need Git use their own identity and ignore the user configuration.
+
+## Phase 10 verification
+
+```sh
+go test ./internal/service ./internal/server -run 'Addresses|Architecture'
+npm --prefix web test -- architecture
+npm --prefix web run e2e -- architecture.spec.ts
+```
+
+- Go tests cover address formats, service references, host and port pairs, environment files, shared variables, ambiguous addresses, profiles and live container ports from the fake engine. One test confirms that the response holds no variable value.
+- Vitest covers merged arrows, tier order with links that point backwards, cycles, both exports with special characters and saving a found connection.
+- Playwright builds a shop with six services. It selects a service and an arrow with the keyboard, saves a link, drags a service, downloads both exports and checks a narrow window. A second scenario saves an arrow with two endpoints and restarts a fake container that receives a new port. Set `STACKPILOT_SCREENSHOTS` to save dark and light images.
